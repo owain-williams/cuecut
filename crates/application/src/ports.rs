@@ -16,6 +16,11 @@ pub trait AudioReader: Send + Sync {
 /// Must create parent directories if missing.
 pub trait AudioWriter: Send + Sync {
     fn write(&self, wav_path: &Path, buffer: &AudioBuffer) -> Result<(), PortError>;
+
+    /// Whether a file already exists at `wav_path` (used to warn before overwriting).
+    fn exists(&self, wav_path: &Path) -> bool {
+        wav_path.exists()
+    }
 }
 
 /// ITU-R BS.1770 / EBU R128 integrated loudness. Returns `f64::NEG_INFINITY`

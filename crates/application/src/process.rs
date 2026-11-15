@@ -87,6 +87,17 @@ impl ProcessProject {
         }
     }
 
+    /// Output paths this project would write that already exist on disk, in asset order.
+    /// The UI asks the user before overwriting them.
+    pub fn existing_outputs(&self, project: &Project) -> Vec<PathBuf> {
+        project
+            .assets()
+            .iter()
+            .map(|a| project.output_dir().join(project.output_file_name(a)))
+            .filter(|p| self.writer.exists(p))
+            .collect()
+    }
+
     pub fn execute(
         &self,
         project: &Project,
