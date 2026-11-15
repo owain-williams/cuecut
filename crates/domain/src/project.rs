@@ -178,6 +178,23 @@ impl Project {
         Ok(id)
     }
 
+    /// Append several assets in order (e.g. names inferred from selected markers).
+    /// All-or-nothing: if any name clashes with an existing asset or with another
+    /// name in `names`, nothing is added.
+    pub fn add_assets_from_names(
+        &mut self,
+        names: impl IntoIterator<Item = AssetName>,
+        target_lufs: Lufs,
+    ) -> Result<Vec<AssetId>, DomainError> {
+        let mut next = self.clone();
+        let ids = names
+            .into_iter()
+            .map(|n| next.add_asset(n, target_lufs))
+            .collect::<Result<Vec<_>, _>>()?;
+        self.assets = next.assets;
+        Ok(ids)
+    }
+
     pub fn remove_asset(&mut self, id: AssetId) -> Result<AssetDefinition, DomainError> {
         let i = self.index_of(id)?;
         Ok(self.assets.remove(i))
@@ -258,6 +275,23 @@ mod tests {
             a.add_asset(n("attack"), l(-16.0)),
             Err(DomainError::DuplicateAssetName(_))
         ));
+    }
+
+    #[test]
+    fn add_assets_from_names_is_atomic() {
+        let mut a = p();
+        a.add_asset(n("Attack"), l(-16.0)).unwrap();
+        let ids = a.add_assets_from_names([n("b"), n("c")], l(-18.0)).unwrap();
+        assert_eq!(ids.len(), 2);
+        assert_eq!(a.assets()[2].id, ids[1]);
+        assert_eq!(a.assets()[1].target_lufs, l(-18.0));
+        let before = a.clone();
+        assert_eq!(
+            a.add_assets_from_names([n("d"), n("ATTACK")], l(-16.0)),
+            Err(DomainError::DuplicateAssetName("ATTACK".into()))
+        );
+        assert!(a.add_assets_from_names([n("e"), n("E")], l(-16.0)).is_err());
+        assert_eq!(a, before);
     }
 
     #[test]

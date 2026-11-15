@@ -25,7 +25,6 @@ impl RunStatus {
         };
         Some(match p {
             None => "Starting…".into(),
-            Some(ProcessProgress::ReadingMarkers) => "Reading MIDI markers…".into(),
             Some(ProcessProgress::ReadingAudio) => "Reading WAV…".into(),
             Some(ProcessProgress::Asset { index, total, name }) => {
                 format!("Processing {} of {total}: {name}", index + 1)

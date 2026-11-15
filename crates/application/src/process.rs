@@ -1,9 +1,9 @@
 use crate::{
     audio::AudioInfo,
     error::{PortError, ProcessError},
-    ports::{AudioReader, AudioWriter, LoudnessMeter, MarkerSource},
+    ports::{AudioReader, AudioWriter, LoudnessMeter},
 };
-use domain::{pair_markers, plan_slices, Decibels, Project, SliceJob};
+use domain::{plan_slices, Decibels, MarkerSelection, Project, SliceJob};
 use std::{
     path::{Path, PathBuf},
     sync::Arc,
@@ -11,7 +11,6 @@ use std::{
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum ProcessProgress {
-    ReadingMarkers,
     ReadingAudio,
     Asset {
         index: usize,
@@ -74,7 +73,11 @@ impl ProcessReport {
     }
 }
 
-/// The "Process" use case: MIDI markers + WAV + project -> loudness-normalised slices on disk.
+/// The "Process" use case: checked MIDI markers + WAV + project -> loudness-normalised
+/// slices on disk.
+///
+/// Markers are loaded beforehand (through [`crate::MarkerSource`]) so the user can pick which
+/// ones to slice; only the checked markers of the [`MarkerSelection`] become regions.
 ///
 /// Structural problems (bad markers, count mismatch, regions past end of audio) abort
 /// before anything is written. Per-asset problems (e.g. silent slice) are reported and
@@ -84,7 +87,6 @@ impl ProcessReport {
 /// memory is about the largest single slice, not the whole recording.
 #[derive(Clone)]
 pub struct ProcessProject {
-    markers: Arc<dyn MarkerSource>,
     reader: Arc<dyn AudioReader>,
     writer: Arc<dyn AudioWriter>,
     meter: Arc<dyn LoudnessMeter>,
@@ -92,13 +94,11 @@ pub struct ProcessProject {
 
 impl ProcessProject {
     pub fn new(
-        markers: Arc<dyn MarkerSource>,
         reader: Arc<dyn AudioReader>,
         writer: Arc<dyn AudioWriter>,
         meter: Arc<dyn LoudnessMeter>,
     ) -> Self {
         Self {
-            markers,
             reader,
             writer,
             meter,
@@ -119,13 +119,11 @@ impl ProcessProject {
     pub fn execute(
         &self,
         project: &Project,
-        midi_path: &Path,
+        markers: &MarkerSelection,
         wav_path: &Path,
         progress: &mut dyn FnMut(ProcessProgress),
     ) -> Result<ProcessReport, ProcessError> {
-        progress(ProcessProgress::ReadingMarkers);
-        let markers = self.markers.read_markers(midi_path)?;
-        let regions = pair_markers(&markers)?;
+        let regions = markers.regions()?;
         let jobs = plan_slices(project, &regions)?;
 
         // Header only: the WAV is decoded one region at a time below.
@@ -221,18 +219,16 @@ mod tests {
     use domain::{AssetName, AssetPrefix, Lufs, Marker, ProjectName, Seconds};
     use std::sync::Mutex;
 
-    struct FakeMarkers(Vec<f64>);
-    impl MarkerSource for FakeMarkers {
-        fn read_markers(&self, _: &Path) -> Result<Vec<Marker>, PortError> {
-            Ok(self
-                .0
+    fn markers(times: &[f64]) -> MarkerSelection {
+        MarkerSelection::all_checked(
+            times
                 .iter()
                 .map(|t| Marker {
                     position: Seconds::new(*t).unwrap(),
                     label: String::new(),
                 })
-                .collect())
-        }
+                .collect(),
+        )
     }
     /// In-memory "disk": the source recording at `w`, plus every file written so far.
     /// Records every `read_frames` range asked of the source.
@@ -302,11 +298,12 @@ mod tests {
 
     struct Setup {
         uc: ProcessProject,
+        markers: MarkerSelection,
         disk: Arc<FakeDisk>,
         project: Project,
     }
 
-    fn setup(markers: Vec<f64>, assets: &[&str]) -> Setup {
+    fn setup(times: Vec<f64>, assets: &[&str]) -> Setup {
         // 1 s @ 10 Hz mono: first half 0.1 amplitude, second half silent.
         let mut samples = vec![0.1f32; 5];
         samples.extend(vec![0.0f32; 5]);
@@ -320,12 +317,7 @@ mod tests {
             source: Some(audio),
             ..Default::default()
         });
-        let uc = ProcessProject::new(
-            Arc::new(FakeMarkers(markers)),
-            disk.clone(),
-            disk.clone(),
-            Arc::new(PeakMeter),
-        );
+        let uc = ProcessProject::new(disk.clone(), disk.clone(), Arc::new(PeakMeter));
         let mut p = Project::new(
             ProjectName::new("P").unwrap(),
             AssetPrefix::new("VO").unwrap(),
@@ -337,6 +329,7 @@ mod tests {
         }
         Setup {
             uc,
+            markers: markers(&times),
             disk,
             project: p,
         }
@@ -346,12 +339,13 @@ mod tests {
     fn slices_and_normalises() {
         let Setup {
             uc,
+            markers: m,
             disk,
             project: p,
         } = setup(vec![0.0, 0.5, 0.5, 1.0], &["a", "b"]);
         let mut events = vec![];
         let r = uc
-            .execute(&p, Path::new("m"), Path::new("w"), &mut |e| events.push(e))
+            .execute(&p, &m, Path::new("w"), &mut |e| events.push(e))
             .unwrap();
         let written = disk.files.lock().unwrap();
         assert_eq!(written.len(), 1, "silent second slice must not be written");
@@ -371,7 +365,7 @@ mod tests {
         assert!(matches!(r.results[1].outcome, AssetOutcome::Failed { .. }));
         assert_eq!(r.failed(), 1);
         assert_eq!(events.last(), Some(&ProcessProgress::Done));
-        assert_eq!(events[1], ProcessProgress::ReadingAudio);
+        assert_eq!(events[0], ProcessProgress::ReadingAudio);
         // Only each region is decoded, never the whole file.
         assert_eq!(*disk.reads.lock().unwrap(), vec![(0, 5), (5, 10)]);
         assert_eq!(
@@ -382,17 +376,49 @@ mod tests {
     }
 
     #[test]
+    fn slices_only_checked_markers() {
+        let Setup {
+            uc,
+            mut markers,
+            disk,
+            project,
+        } = setup(vec![0.0, 0.2, 0.3, 0.5], &["a"]);
+        // Skip the 0.2 / 0.3 markers: one region 0.0–0.5.
+        markers.check_only([0, 3]);
+        let r = uc
+            .execute(&project, &markers, Path::new("w"), &mut |_| {})
+            .unwrap();
+        assert_eq!(r.results.len(), 1);
+        assert_eq!(
+            (r.results[0].start_seconds, r.results[0].end_seconds),
+            (0.0, 0.5)
+        );
+        assert_eq!(*disk.reads.lock().unwrap(), vec![(0, 5)]);
+        // An odd checked count aborts before anything is read.
+        markers.check_only([0]);
+        assert!(matches!(
+            uc.execute(&project, &markers, Path::new("w"), &mut |_| {}),
+            Err(ProcessError::Domain(domain::DomainError::OddMarkerCount(1)))
+        ));
+    }
+
+    #[test]
     fn final_loudness_is_measured_from_the_written_file() {
-        let Setup { uc, disk, project } = setup(vec![0.0, 0.5], &["a"]);
+        let Setup {
+            uc,
+            markers: m,
+            disk,
+            project,
+        } = setup(vec![0.0, 0.5], &["a"]);
         // Same use case, but a disk that loses 6 dB on write.
         let lossy = Arc::new(FakeDisk {
             source: disk.source.clone(),
             lossy: true,
             ..Default::default()
         });
-        let uc = ProcessProject::new(uc.markers.clone(), lossy.clone(), lossy, uc.meter.clone());
+        let uc = ProcessProject::new(lossy.clone(), lossy, uc.meter.clone());
         let r = uc
-            .execute(&project, Path::new("m"), Path::new("w"), &mut |_| {})
+            .execute(&project, &m, Path::new("w"), &mut |_| {})
             .unwrap();
         let AssetOutcome::Written { final_lufs, .. } = r.results[0].outcome else {
             panic!("{:?}", r.results[0]);
@@ -416,15 +442,19 @@ mod tests {
                 }
             }
         }
-        let Setup { uc, disk, project } = setup(vec![0.0, 0.5], &["a"]);
+        let Setup {
+            uc,
+            markers: m,
+            disk,
+            project,
+        } = setup(vec![0.0, 0.5], &["a"]);
         let uc = ProcessProject::new(
-            uc.markers.clone(),
             Arc::new(WriteOnly(disk.clone())),
             disk.clone(),
             uc.meter.clone(),
         );
         let r = uc
-            .execute(&project, Path::new("m"), Path::new("w"), &mut |_| {})
+            .execute(&project, &m, Path::new("w"), &mut |_| {})
             .unwrap();
         let AssetOutcome::Failed { reason } = &r.results[0].outcome else {
             panic!("{:?}", r.results[0]);
@@ -440,12 +470,11 @@ mod tests {
     fn aborts_on_count_mismatch_before_writing() {
         let Setup {
             uc,
+            markers: m,
             disk,
             project: p,
         } = setup(vec![0.0, 0.5], &["a", "b"]);
-        assert!(uc
-            .execute(&p, Path::new("m"), Path::new("w"), &mut |_| {})
-            .is_err());
+        assert!(uc.execute(&p, &m, Path::new("w"), &mut |_| {}).is_err());
         assert!(disk.files.lock().unwrap().is_empty());
     }
 
@@ -453,11 +482,12 @@ mod tests {
     fn aborts_when_region_past_end() {
         let Setup {
             uc,
+            markers: m,
             disk,
             project: p,
         } = setup(vec![0.0, 0.5, 0.5, 2.0], &["a", "b"]);
         assert!(matches!(
-            uc.execute(&p, Path::new("m"), Path::new("w"), &mut |_| {}),
+            uc.execute(&p, &m, Path::new("w"), &mut |_| {}),
             Err(ProcessError::RegionBeyondAudio { index: 1, .. })
         ));
         // Validation uses the probed duration, before any audio is decoded or written.

@@ -19,8 +19,22 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the crate layout (clean architecture 
    Invalid values (empty or duplicate names, characters not allowed in file names,
    LUFS out of range) are shown in red next to the field. Click **Save** to save the project.
 3. In **Process**, choose the **MIDI** file and the **WAV** file. When you pick the MIDI file,
-   a preview shows every detected region next to the asset it maps to. It highlights a
-   region count that differs from the asset count, and any marker errors.
+   every marker is listed in time order with a checkbox. A MIDI file can hold more markers
+   than you need, so **check the in and out marker of each asset** (an even number); each
+   checked marker shows its role and pair number (In 1, Out 1, In 2, ...). The app
+   pre-checks a best guess: markers whose labels match the project's asset names (after
+   the asset prefix), otherwise prefixed markers that pair up by label
+   (`mus_x_punch_1_in` / `mus_x_punch_1_out`), otherwise every marker if the count is even.
+   A line under the count says which rule was used. **Use suggestion** re-applies the
+   guess, **Select all** and **Clear** do what they say. Your checks are kept when you edit
+   the prefix or assets; they are only replaced when you pick a MIDI file again.
+   Below the list, a preview shows each region formed by the checked markers next to the
+   asset it maps to, which is exactly what Process slices.
+   If the project has no assets yet, **Create N assets from selected markers** adds one
+   asset per checked pair, named from the labels with the prefix removed
+   (`<prefix>punch_1_in` + `<prefix>punch_1_out` gives `punch_1`, target -16 LUFS), and
+   saves the project. If the project has assets but none match the labels, the same
+   offer is available as a smaller link.
 4. Click **Process**. Processing runs in the background and shows progress. When it
    finishes, a results screen lists every file with its loudness, measured by reading the
    written file back from disk. It also shows the source loudness, applied gain, target, how far
@@ -48,10 +62,11 @@ To use a different folder, set the `RIOT_ASSET_SLICER_PROJECTS_DIR` environment 
   changes are handled. Before the first tempo event the MIDI default of 120 BPM applies.
   SMPTE timecode files are supported too. Export the MIDI from the same session and start position as the WAV,
   so that time 0 is the same in both files.
-* Markers are sorted by time and **paired in order**: the 1st and 2nd markers form region 1
-  (in, out), the 3rd and 4th form region 2, and so on. Marker labels are only for display.
+* Only **checked** markers are used. They are sorted by time and **paired in order**: the
+  1st and 2nd checked markers form region 1 (in, out), the 3rd and 4th form region 2, and
+  so on. Labels are used for the pre-check and for naming new assets, never for pairing.
 * Rules:
-  * there must be an even, non-zero number of markers;
+  * there must be an even, non-zero number of checked markers;
   * each out marker must come strictly after its in marker;
   * regions must not overlap (touching is allowed);
   * the number of regions must equal the number of assets in the project;
