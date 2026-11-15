@@ -1,10 +1,12 @@
-//! Editor for one project: details form, ordered asset table, MIDI preview and Process.
+//! Editor for one project: details form, ordered asset table, marker picker + MIDI
+//! preview and Process.
 //!
 //! Edits go straight through the `Project` aggregate's methods, so every domain rule
 //! (valid names, unique asset names, LUFS range) is enforced by the domain and its
 //! `DomainError` is shown inline next to the field that caused it.
 mod asset_table;
 mod form;
+mod marker_picker;
 mod process_panel;
 mod results_screen;
 
@@ -12,7 +14,7 @@ use crate::{
     services::Services,
     state::{
         format, paths,
-        preview::MarkerPreview,
+        preview::{MarkerPicker, MarkerPreview},
         process::{overwrite_warning, RunStatus},
     },
     views::prompts::{self, Choice},
@@ -86,8 +88,13 @@ pub struct ProjectEditor {
     pick_error: Option<(PickTarget, String)>,
     /// The overwrite confirmation is showing.
     confirming_overwrite: bool,
+    /// Markers of the loaded MIDI and which of them the user checked (session only).
     preview: Option<MarkerPreview>,
     preview_loading: bool,
+    /// The secondary "add assets from selected markers" offer is expanded.
+    create_offer_open: bool,
+    /// Why creating assets from the selection failed.
+    create_error: Option<String>,
     run: RunStatus,
     /// The results screen for a finished run is showing (instead of the editor).
     results_open: bool,
@@ -175,6 +182,8 @@ impl ProjectEditor {
             confirming_overwrite: false,
             preview: None,
             preview_loading: false,
+            create_offer_open: false,
+            create_error: None,
             run: RunStatus::Idle,
             results_open: false,
             results_focus: cx.focus_handle(),
@@ -415,7 +424,8 @@ impl ProjectEditor {
         .detach();
     }
 
-    /// Read markers off the UI thread, then pair them with the domain rule.
+    /// Read markers off the UI thread, then pre-check the best guess. This is the
+    /// only place (besides "Use suggestion") that replaces the user's checks.
     fn load_preview(&mut self, cx: &mut Context<Self>) {
         let Some(path) = self.midi_path.clone() else {
             return;
@@ -428,19 +438,100 @@ impl ProjectEditor {
         self._preview_task = Some(cx.spawn(async move |this, cx| {
             let result = job.await;
             this.update(cx, |this, cx| {
-                this.preview = Some(MarkerPreview::from_markers(result));
+                this.preview = Some(MarkerPreview::from_markers(
+                    result,
+                    this.project.asset_prefix(),
+                    this.project.assets(),
+                ));
                 this.preview_loading = false;
+                this.create_offer_open = false;
+                this.create_error = None;
                 cx.notify();
             })
             .ok();
         }));
     }
 
+    // ---- marker selection --------------------------------------------------------
+
+    fn picker_mut(&mut self) -> Option<&mut MarkerPicker> {
+        self.preview.as_mut().and_then(MarkerPreview::picker_mut)
+    }
+
+    fn edit_selection(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut MarkerPicker)) {
+        if self.run.is_running() {
+            return;
+        }
+        if let Some(p) = self.picker_mut() {
+            f(p);
+            self.create_error = None;
+            cx.notify();
+        }
+    }
+
+    fn toggle_marker(&mut self, index: usize, cx: &mut Context<Self>) {
+        self.edit_selection(cx, |p| p.toggle(index));
+    }
+
+    fn use_suggestion(&mut self, cx: &mut Context<Self>) {
+        let prefix = self.project.asset_prefix().clone();
+        let assets = self.project.assets().to_vec();
+        self.edit_selection(cx, |p| p.use_suggestion(&prefix, &assets));
+    }
+
+    /// Append asset definitions named from the checked pairs and save the project.
+    fn create_assets_from_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.has_errors() {
+            self.create_error = Some("Fix the highlighted project fields first.".into());
+            cx.notify();
+            return;
+        }
+        let Some(picker) = self.preview.as_ref().and_then(MarkerPreview::picker) else {
+            return;
+        };
+        let target = Lufs::new(DEFAULT_TARGET_LUFS).expect("default target is in range");
+        match self.services.projects.add_assets_from_selection(
+            &mut self.project,
+            &picker.selection,
+            target,
+        ) {
+            Ok(ids) => {
+                let n = ids.len();
+                self.create_error = None;
+                self.create_offer_open = false;
+                self.dirty = false;
+                self.status = Some(Ok(format!(
+                    "Created {n} asset{} from the selected markers and saved.",
+                    if n == 1 { "" } else { "s" }
+                )));
+                self.sync_rows(window, cx);
+                cx.emit(EditorEvent::Saved);
+            }
+            Err(e) => self.create_error = Some(format!("Could not create assets: {e}")),
+        }
+        cx.notify();
+    }
+
     // ---- process ----------------------------------------------------------------
+
+    /// Why the loaded markers cannot be processed yet (`None` when they can, or when
+    /// no MIDI is loaded — the file pickers explain that).
+    fn selection_blocker(&self) -> Option<String> {
+        if self.preview_loading {
+            return Some("Reading markers…".into());
+        }
+        match &self.preview {
+            None => None,
+            Some(MarkerPreview::Error(_)) => Some("Choose a MIDI file that can be read.".into()),
+            Some(MarkerPreview::Loaded(p)) => p.process_blocker(self.project.assets().len()),
+        }
+    }
 
     fn can_process(&self) -> bool {
         self.midi_path.is_some()
             && self.wav_path.is_some()
+            && matches!(self.preview, Some(MarkerPreview::Loaded(_)))
+            && self.selection_blocker().is_none()
             && !self.run.is_running()
             && !self.confirming_overwrite
             && !self.has_errors()
@@ -482,18 +573,27 @@ impl ProjectEditor {
     }
 
     fn start_process(&mut self, cx: &mut Context<Self>) {
-        let (Some(midi), Some(wav)) = (self.midi_path.clone(), self.wav_path.clone()) else {
+        let Some(wav) = self.wav_path.clone() else {
             return;
         };
         if !self.can_process() {
             return;
         }
+        // Slice exactly what the user checked (and what the preview shows).
+        let Some(markers) = self
+            .preview
+            .as_ref()
+            .and_then(MarkerPreview::picker)
+            .map(|p| p.selection.clone())
+        else {
+            return;
+        };
         let use_case = self.services.process.clone();
         let project = self.project.clone();
         let (tx, mut rx) = futures::channel::mpsc::unbounded();
         let job = cx.background_executor().spawn(async move {
             use_case
-                .execute(&project, &midi, &wav, &mut |p| {
+                .execute(&project, &markers, &wav, &mut |p| {
                     let _ = tx.unbounded_send(p);
                 })
                 .map_err(|e| e.to_string())

@@ -10,7 +10,8 @@ use std::{path::PathBuf, sync::Arc};
 pub struct Services {
     pub projects: ProjectService,
     pub process: ProcessProject,
-    /// Used by the MIDI preview; pairing is done with `domain::pair_markers`.
+    /// Loads a MIDI file's markers; the user's checked subset (`domain::MarkerSelection`)
+    /// is what `process` slices.
     pub markers: Arc<dyn MarkerSource>,
     /// Suggested output folder for newly created projects.
     pub default_output_dir: PathBuf,
@@ -21,7 +22,6 @@ impl Services {
         let repo = Arc::new(JsonProjectRepository::new(projects_dir));
         let markers: Arc<dyn MarkerSource> = Arc::new(MidiMarkerSource::new());
         let process = ProcessProject::new(
-            markers.clone(),
             Arc::new(WavReader::new()),
             Arc::new(WavWriter::new()),
             Arc::new(Ebur128Meter::new()),

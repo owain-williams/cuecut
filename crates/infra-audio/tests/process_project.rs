@@ -1,25 +1,26 @@
 //! End-to-end: ProcessProject with the real WAV reader/writer and EBU R128 meter.
 
 use application::{
-    AssetOutcome, AudioBuffer, AudioReader, AudioWriter, LoudnessMeter, MarkerSource, PortError,
-    ProcessError, ProcessProgress, ProcessProject, SampleFormat,
+    AssetOutcome, AudioBuffer, AudioReader, AudioWriter, LoudnessMeter, ProcessError,
+    ProcessProgress, ProcessProject, SampleFormat,
 };
-use domain::{AssetName, AssetPrefix, Lufs, Marker, Project, ProjectName, Seconds};
+use domain::{
+    AssetName, AssetPrefix, Lufs, Marker, MarkerSelection, Project, ProjectName, Seconds,
+};
 use infra_audio::{Ebur128Meter, WavReader, WavWriter};
-use std::{f64::consts::PI, path::Path, sync::Arc};
+use std::{f64::consts::PI, sync::Arc};
 
-struct FakeMarkers(Vec<f64>);
-impl MarkerSource for FakeMarkers {
-    fn read_markers(&self, _: &Path) -> Result<Vec<Marker>, PortError> {
-        Ok(self
-            .0
+/// Every marker checked, as the user would select them.
+fn markers(times: &[f64]) -> MarkerSelection {
+    MarkerSelection::all_checked(
+        times
             .iter()
             .map(|t| Marker {
                 position: Seconds::new(*t).unwrap(),
                 label: String::new(),
             })
-            .collect())
-    }
+            .collect(),
+    )
 }
 
 /// 6 s stereo 48 kHz, 24-bit: three 2 s sections at different levels/frequencies.
@@ -61,13 +62,12 @@ fn region_past_end_is_rejected_from_header_before_writing() {
             .unwrap();
     }
     let uc = ProcessProject::new(
-        Arc::new(FakeMarkers(vec![0.1, 1.9, 2.1, 7.0])),
         Arc::new(WavReader::new()),
         Arc::new(WavWriter::new()),
         Arc::new(Ebur128Meter::new()),
     );
     let err = uc
-        .execute(&project, Path::new("unused.mid"), &wav, &mut |_| {})
+        .execute(&project, &markers(&[0.1, 1.9, 2.1, 7.0]), &wav, &mut |_| {})
         .unwrap_err();
     assert!(
         matches!(err, ProcessError::RegionBeyondAudio { index: 1, .. }),
@@ -96,18 +96,20 @@ fn slices_are_written_at_target_loudness() {
     }
 
     let uc = ProcessProject::new(
-        Arc::new(FakeMarkers(vec![0.1, 1.9, 2.1, 3.9, 4.1, 5.9])),
         Arc::new(WavReader::new()),
         Arc::new(WavWriter::new()),
         Arc::new(Ebur128Meter::new()),
     );
     let mut events = Vec::new();
     let report = uc
-        .execute(&project, Path::new("unused.mid"), &wav, &mut |e| {
-            events.push(e)
-        })
+        .execute(
+            &project,
+            &markers(&[0.1, 1.9, 2.1, 3.9, 4.1, 5.9]),
+            &wav,
+            &mut |e| events.push(e),
+        )
         .unwrap();
-    assert_eq!(events[1], ProcessProgress::ReadingAudio);
+    assert_eq!(events[0], ProcessProgress::ReadingAudio);
     assert_eq!(report.failed(), 0, "{report:?}");
 
     let reader = WavReader::new();

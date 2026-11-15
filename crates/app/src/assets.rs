@@ -5,7 +5,7 @@ use std::borrow::Cow;
 pub const LOGOMARK_OFFWHITE: &str = "brand/logomark-offwhite.png";
 pub const LOGOMARK_BLACK: &str = "brand/logomark-black.png";
 
-/// Lucide icons (ISC licence) used by the results screen. Paths match
+/// Lucide icons (ISC licence) used by the results screen and checkboxes. Paths match
 /// `gpui_component::IconName` where one exists.
 pub const ICON_ON_TARGET: &str = "icons/circle-check.svg";
 pub const ICON_OFF_TARGET: &str = "icons/circle-alert.svg";
@@ -13,7 +13,7 @@ pub const ICON_CLIPPED: &str = "icons/triangle-alert.svg";
 pub const ICON_FAILED: &str = "icons/circle-x.svg";
 pub const ICON_FOLDER_OPEN: &str = "icons/folder-open.svg";
 
-const FILES: [(&str, &[u8]); 7] = [
+const FILES: [(&str, &[u8]); 8] = [
     (
         LOGOMARK_OFFWHITE,
         include_bytes!("../../../assets/brand/001.1_RG_2021_LOGOMARK_OFFWHITE.png"),
@@ -41,6 +41,11 @@ const FILES: [(&str, &[u8]); 7] = [
     (
         ICON_FOLDER_OPEN,
         include_bytes!("../../../assets/icons/ui/folder-open.svg"),
+    ),
+    // gpui-component draws `IconName::Check` inside checked checkboxes (marker picker).
+    (
+        "icons/check.svg",
+        include_bytes!("../../../assets/icons/ui/check.svg"),
     ),
 ];
 
@@ -79,6 +84,11 @@ mod tests {
             let bytes = Assets.load(&icon).unwrap().unwrap();
             assert!(bytes.starts_with(b"<svg"), "{icon}");
         }
-        assert_eq!(Assets.list("icons/").unwrap().len(), 5);
+        assert_eq!(Assets.list("icons/").unwrap().len(), 6);
+        use gpui_component::IconNamed;
+        assert!(Assets
+            .load(gpui_component::IconName::Check.path().as_ref())
+            .unwrap()
+            .is_some());
     }
 }

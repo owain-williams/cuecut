@@ -1,8 +1,9 @@
-//! Process section: input file pickers, MIDI preview, run + progress, final report.
+//! Process section: input file pickers, marker picker, region → asset preview of the
+//! checked markers, run + progress, final report.
 use super::{results_screen::REVEAL_LABEL, PickTarget, ProjectEditor};
 use crate::state::{
     format,
-    preview::{build_table, MarkerPreview},
+    preview::{MarkerPicker, MarkerPreview},
     process::{result_rows, ResultCounts, RunStatus},
 };
 use crate::{
@@ -67,12 +68,12 @@ impl ProjectEditor {
                 .children(error.map(|e| widgets::error_text(e, cx).pl(px(58.))))
         };
 
-        let hint = if self.midi_path.is_none() || self.wav_path.is_none() {
-            Some("Choose a MIDI file and a WAV file to process.")
+        let hint: Option<String> = if self.midi_path.is_none() || self.wav_path.is_none() {
+            Some("Choose a MIDI file and a WAV file to process.".into())
         } else if self.has_errors() {
-            Some("Fix the highlighted project fields first.")
+            Some("Fix the highlighted project fields first.".into())
         } else {
-            None
+            self.selection_blocker()
         };
 
         widgets::section("Process", cx)
@@ -116,15 +117,35 @@ impl ProjectEditor {
         let Some(preview) = &self.preview else {
             return div().into_any_element();
         };
-        let regions = match preview {
+        let picker = match preview {
             MarkerPreview::Error(e) => {
                 return widgets::error_text(format!("MIDI problem: {e}"), cx)
                     .text_sm()
                     .into_any_element()
             }
-            MarkerPreview::Regions(r) => r,
+            MarkerPreview::Loaded(p) => p,
         };
-        let table = build_table(regions, self.project.assets());
+        v_flex()
+            .gap_3()
+            .child(self.render_marker_picker(picker, cx))
+            .children(self.render_region_table(picker, cx))
+            .into_any_element()
+    }
+
+    /// Region → asset mapping for the checked markers only (what Process slices).
+    /// Hidden while the selection does not form valid regions; the status line says why.
+    fn render_region_table(
+        &self,
+        picker: &MarkerPicker,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        // With no assets the create offer above is the next step; a table of
+        // "no asset" rows would only repeat it.
+        if self.project.assets().is_empty() {
+            return None;
+        }
+        let table = picker.table(self.project.assets())?;
+        let regions = table.rows.iter().filter(|r| r.region.is_some()).count();
         let danger_bg = cx.theme().danger.opacity(theme::DANGER_ROW_ALPHA);
         let rows = table.rows.iter().map(|row| {
             let missing = |s: &str| div().text_color(cx.theme().danger).child(s.to_string());
@@ -168,8 +189,8 @@ impl ProjectEditor {
                     .text_sm()
                     .font_weight(FontWeight::MEDIUM)
                     .child(format!(
-                        "Detected regions: {}  ·  Assets: {}",
-                        regions.len(),
+                        "Selected regions: {}  ·  Assets: {}",
+                        regions,
                         self.project.assets().len()
                     )),
             )
@@ -184,6 +205,7 @@ impl ProjectEditor {
                     .children(rows),
             )
             .into_any_element()
+            .into()
     }
 
     fn render_run_status(&self, cx: &mut Context<Self>) -> AnyElement {
