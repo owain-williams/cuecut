@@ -69,7 +69,13 @@ pub struct Project {
 
 impl Project {
     pub fn new(name: ProjectName, asset_prefix: AssetPrefix, output_dir: PathBuf) -> Self {
-        Self { id: ProjectId::new(), name, asset_prefix, output_dir, assets: Vec::new() }
+        Self {
+            id: ProjectId::new(),
+            name,
+            asset_prefix,
+            output_dir,
+            assets: Vec::new(),
+        }
     }
 
     /// Rehydrate from persistence. Re-checks invariants.
@@ -80,7 +86,13 @@ impl Project {
         output_dir: PathBuf,
         assets: Vec<AssetDefinition>,
     ) -> Result<Self, DomainError> {
-        let mut p = Self { id, name, asset_prefix, output_dir, assets: Vec::new() };
+        let mut p = Self {
+            id,
+            name,
+            asset_prefix,
+            output_dir,
+            assets: Vec::new(),
+        };
         for a in assets {
             p.ensure_unique_name(&a.name, None)?;
             p.assets.push(a);
@@ -88,15 +100,31 @@ impl Project {
         Ok(p)
     }
 
-    pub fn id(&self) -> ProjectId { self.id }
-    pub fn name(&self) -> &ProjectName { &self.name }
-    pub fn asset_prefix(&self) -> &AssetPrefix { &self.asset_prefix }
-    pub fn output_dir(&self) -> &PathBuf { &self.output_dir }
-    pub fn assets(&self) -> &[AssetDefinition] { &self.assets }
+    pub fn id(&self) -> ProjectId {
+        self.id
+    }
+    pub fn name(&self) -> &ProjectName {
+        &self.name
+    }
+    pub fn asset_prefix(&self) -> &AssetPrefix {
+        &self.asset_prefix
+    }
+    pub fn output_dir(&self) -> &PathBuf {
+        &self.output_dir
+    }
+    pub fn assets(&self) -> &[AssetDefinition] {
+        &self.assets
+    }
 
-    pub fn rename(&mut self, name: ProjectName) { self.name = name; }
-    pub fn set_asset_prefix(&mut self, prefix: AssetPrefix) { self.asset_prefix = prefix; }
-    pub fn set_output_dir(&mut self, dir: PathBuf) { self.output_dir = dir; }
+    pub fn rename(&mut self, name: ProjectName) {
+        self.name = name;
+    }
+    pub fn set_asset_prefix(&mut self, prefix: AssetPrefix) {
+        self.asset_prefix = prefix;
+    }
+    pub fn set_output_dir(&mut self, dir: PathBuf) {
+        self.output_dir = dir;
+    }
 
     /// Copy with a new identity (project and asset IDs regenerated) and a new name.
     pub fn duplicate(&self, new_name: ProjectName) -> Project {
@@ -108,15 +136,23 @@ impl Project {
             assets: self
                 .assets
                 .iter()
-                .map(|a| AssetDefinition { id: AssetId::new(), ..a.clone() })
+                .map(|a| AssetDefinition {
+                    id: AssetId::new(),
+                    ..a.clone()
+                })
                 .collect(),
         }
     }
 
-    fn ensure_unique_name(&self, name: &AssetName, except: Option<AssetId>) -> Result<(), DomainError> {
-        let clash = self.assets.iter().any(|a| {
-            Some(a.id) != except && a.name.as_str().eq_ignore_ascii_case(name.as_str())
-        });
+    fn ensure_unique_name(
+        &self,
+        name: &AssetName,
+        except: Option<AssetId>,
+    ) -> Result<(), DomainError> {
+        let clash = self
+            .assets
+            .iter()
+            .any(|a| Some(a.id) != except && a.name.as_str().eq_ignore_ascii_case(name.as_str()));
         if clash {
             return Err(DomainError::DuplicateAssetName(name.as_str().to_string()));
         }
@@ -124,10 +160,17 @@ impl Project {
     }
 
     fn index_of(&self, id: AssetId) -> Result<usize, DomainError> {
-        self.assets.iter().position(|a| a.id == id).ok_or(DomainError::AssetNotFound)
+        self.assets
+            .iter()
+            .position(|a| a.id == id)
+            .ok_or(DomainError::AssetNotFound)
     }
 
-    pub fn add_asset(&mut self, name: AssetName, target_lufs: Lufs) -> Result<AssetId, DomainError> {
+    pub fn add_asset(
+        &mut self,
+        name: AssetName,
+        target_lufs: Lufs,
+    ) -> Result<AssetId, DomainError> {
         self.ensure_unique_name(&name, None)?;
         let asset = AssetDefinition::new(name, target_lufs);
         let id = asset.id;
@@ -182,10 +225,18 @@ mod tests {
     use super::*;
 
     fn p() -> Project {
-        Project::new(ProjectName::new("Ahri VO").unwrap(), AssetPrefix::new("VO_Ahri").unwrap(), "/out".into())
+        Project::new(
+            ProjectName::new("Ahri VO").unwrap(),
+            AssetPrefix::new("VO_Ahri").unwrap(),
+            "/out".into(),
+        )
     }
-    fn n(s: &str) -> AssetName { AssetName::new(s).unwrap() }
-    fn l(v: f64) -> Lufs { Lufs::new(v).unwrap() }
+    fn n(s: &str) -> AssetName {
+        AssetName::new(s).unwrap()
+    }
+    fn l(v: f64) -> Lufs {
+        Lufs::new(v).unwrap()
+    }
 
     #[test]
     fn duplicate_gets_new_identity_same_content() {
@@ -203,7 +254,10 @@ mod tests {
     fn asset_names_unique_case_insensitive() {
         let mut a = p();
         a.add_asset(n("Attack"), l(-16.0)).unwrap();
-        assert!(matches!(a.add_asset(n("attack"), l(-16.0)), Err(DomainError::DuplicateAssetName(_))));
+        assert!(matches!(
+            a.add_asset(n("attack"), l(-16.0)),
+            Err(DomainError::DuplicateAssetName(_))
+        ));
     }
 
     #[test]

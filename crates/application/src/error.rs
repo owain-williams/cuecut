@@ -20,8 +20,15 @@ pub enum ProcessError {
     Domain(#[from] DomainError),
     #[error(transparent)]
     Port(#[from] PortError),
-    #[error("region {index} ({start:.3}s–{end:.3}s) extends past the end of the WAV ({duration:.3}s)")]
-    RegionBeyondAudio { index: usize, start: f64, end: f64, duration: f64 },
+    #[error(
+        "region {index} ({start:.3}s–{end:.3}s) extends past the end of the WAV ({duration:.3}s)"
+    )]
+    RegionBeyondAudio {
+        index: usize,
+        start: f64,
+        end: f64,
+        duration: f64,
+    },
 }
 
 #[derive(Debug, Error)]

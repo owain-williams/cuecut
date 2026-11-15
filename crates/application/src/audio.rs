@@ -22,11 +22,19 @@ pub struct AudioBuffer {
 
 impl AudioBuffer {
     pub fn frames(&self) -> u64 {
-        if self.channels == 0 { 0 } else { self.samples.len() as u64 / self.channels as u64 }
+        if self.channels == 0 {
+            0
+        } else {
+            self.samples.len() as u64 / self.channels as u64
+        }
     }
 
     pub fn duration_seconds(&self) -> f64 {
-        if self.sample_rate == 0 { 0.0 } else { self.frames() as f64 / self.sample_rate as f64 }
+        if self.sample_rate == 0 {
+            0.0
+        } else {
+            self.frames() as f64 / self.sample_rate as f64
+        }
     }
 
     /// Copy frames `[start, end)` (clamped to the buffer) into a new buffer with the same format.
@@ -41,7 +49,12 @@ impl AudioBuffer {
     }
 
     fn clone_header(&self) -> AudioBuffer {
-        AudioBuffer { sample_rate: self.sample_rate, channels: self.channels, format: self.format, samples: Vec::new() }
+        AudioBuffer {
+            sample_rate: self.sample_rate,
+            channels: self.channels,
+            format: self.format,
+            samples: Vec::new(),
+        }
     }
 
     /// Multiply every sample by `linear`.

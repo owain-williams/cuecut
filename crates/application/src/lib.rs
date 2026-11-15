@@ -11,6 +11,8 @@ pub mod projects;
 
 pub use audio::{AudioBuffer, SampleFormat};
 pub use error::{PortError, ProcessError, ProjectServiceError};
-pub use ports::{AudioReader, AudioWriter, LoudnessMeter, MarkerSource, ProjectRepository, ProjectSummary};
+pub use ports::{
+    AudioReader, AudioWriter, LoudnessMeter, MarkerSource, ProjectRepository, ProjectSummary,
+};
 pub use process::{AssetOutcome, AssetResult, ProcessProgress, ProcessProject, ProcessReport};
 pub use projects::ProjectService;

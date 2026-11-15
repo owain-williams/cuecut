@@ -1,9 +1,4 @@
-use crate::{
-    asset::AssetDefinition,
-    error::DomainError,
-    marker::Region,
-    project::Project,
-};
+use crate::{asset::AssetDefinition, error::DomainError, marker::Region, project::Project};
 
 /// One unit of work: cut `region` from the source, normalise to the asset's target, save as `file_name`.
 #[derive(Debug, Clone, PartialEq)]
@@ -17,7 +12,10 @@ pub struct SliceJob {
 pub fn plan_slices(project: &Project, regions: &[Region]) -> Result<Vec<SliceJob>, DomainError> {
     let assets = project.assets();
     if assets.len() != regions.len() {
-        return Err(DomainError::AssetCountMismatch { regions: regions.len(), assets: assets.len() });
+        return Err(DomainError::AssetCountMismatch {
+            regions: regions.len(),
+            assets: assets.len(),
+        });
     }
     Ok(assets
         .iter()
@@ -33,19 +31,30 @@ pub fn plan_slices(project: &Project, regions: &[Region]) -> Result<Vec<SliceJob
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{AssetName, AssetPrefix, Lufs, Marker, ProjectName, Seconds, pair_markers};
+    use crate::{pair_markers, AssetName, AssetPrefix, Lufs, Marker, ProjectName, Seconds};
 
     fn project(n: usize) -> Project {
-        let mut p = Project::new(ProjectName::new("P").unwrap(), AssetPrefix::new("VO").unwrap(), "/out".into());
+        let mut p = Project::new(
+            ProjectName::new("P").unwrap(),
+            AssetPrefix::new("VO").unwrap(),
+            "/out".into(),
+        );
         for i in 0..n {
-            p.add_asset(AssetName::new(format!("line{i}")).unwrap(), Lufs::new(-16.0).unwrap()).unwrap();
+            p.add_asset(
+                AssetName::new(format!("line{i}")).unwrap(),
+                Lufs::new(-16.0).unwrap(),
+            )
+            .unwrap();
         }
         p
     }
 
     fn regions(n: usize) -> Vec<Region> {
         let ms: Vec<Marker> = (0..n * 2)
-            .map(|i| Marker { position: Seconds::new(i as f64).unwrap(), label: String::new() })
+            .map(|i| Marker {
+                position: Seconds::new(i as f64).unwrap(),
+                label: String::new(),
+            })
             .collect();
         pair_markers(&ms).unwrap()
     }
@@ -61,7 +70,10 @@ mod tests {
     fn count_mismatch() {
         assert_eq!(
             plan_slices(&project(3), &regions(2)),
-            Err(DomainError::AssetCountMismatch { regions: 2, assets: 3 })
+            Err(DomainError::AssetCountMismatch {
+                regions: 2,
+                assets: 3
+            })
         );
     }
 }

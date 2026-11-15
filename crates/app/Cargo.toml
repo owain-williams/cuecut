@@ -13,3 +13,12 @@ application.workspace = true
 infra-midi.workspace = true
 infra-audio.workspace = true
 infra-persistence.workspace = true
+gpui = "=0.2.2"
+gpui-component = "=0.5.1"
+futures = "0.3"
+directories = "6"
+
+# Compile Metal shaders at runtime on macOS so building does not require the
+# separately-downloaded Xcode Metal Toolchain (`xcodebuild -downloadComponent MetalToolchain`).
+[target.'cfg(target_os = "macos")'.dependencies]
+gpui = { version = "=0.2.2", features = ["runtime_shaders"] }

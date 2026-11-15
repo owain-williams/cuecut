@@ -3,13 +3,20 @@ use crate::{
     ports::{AudioReader, AudioWriter, LoudnessMeter, MarkerSource},
 };
 use domain::{pair_markers, plan_slices, Decibels, Project, SliceJob};
-use std::{path::{Path, PathBuf}, sync::Arc};
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum ProcessProgress {
     ReadingMarkers,
     ReadingAudio,
-    Asset { index: usize, total: usize, name: String },
+    Asset {
+        index: usize,
+        total: usize,
+        name: String,
+    },
     Done,
 }
 
@@ -24,7 +31,9 @@ pub enum AssetOutcome {
         peak: f32,
         clipped: bool,
     },
-    Failed { reason: String },
+    Failed {
+        reason: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -43,7 +52,10 @@ pub struct ProcessReport {
 
 impl ProcessReport {
     pub fn failed(&self) -> usize {
-        self.results.iter().filter(|r| matches!(r.outcome, AssetOutcome::Failed { .. })).count()
+        self.results
+            .iter()
+            .filter(|r| matches!(r.outcome, AssetOutcome::Failed { .. }))
+            .count()
     }
 }
 
@@ -67,7 +79,12 @@ impl ProcessProject {
         writer: Arc<dyn AudioWriter>,
         meter: Arc<dyn LoudnessMeter>,
     ) -> Self {
-        Self { markers, reader, writer, meter }
+        Self {
+            markers,
+            reader,
+            writer,
+            meter,
+        }
     }
 
     pub fn execute(
@@ -101,10 +118,16 @@ impl ProcessProject {
         let total = jobs.len();
         let mut results = Vec::with_capacity(total);
         for (index, job) in jobs.into_iter().enumerate() {
-            progress(ProcessProgress::Asset { index, total, name: job.asset.name.as_str().to_string() });
+            progress(ProcessProgress::Asset {
+                index,
+                total,
+                name: job.asset.name.as_str().to_string(),
+            });
             let outcome = match self.process_one(project, &audio, &job) {
                 Ok(o) => o,
-                Err(e) => AssetOutcome::Failed { reason: e.to_string() },
+                Err(e) => AssetOutcome::Failed {
+                    reason: e.to_string(),
+                },
             };
             results.push(AssetResult {
                 asset_name: job.asset.name.as_str().to_string(),
@@ -125,7 +148,8 @@ impl ProcessProject {
         job: &SliceJob,
     ) -> Result<AssetOutcome, ProcessError> {
         let sr = audio.sample_rate;
-        let mut slice = audio.slice_frames(job.region.start.to_frame(sr), job.region.end.to_frame(sr));
+        let mut slice =
+            audio.slice_frames(job.region.start.to_frame(sr), job.region.end.to_frame(sr));
         let measured = self.meter.integrated_lufs(&slice)?;
         let gain = Decibels::to_reach(job.asset.target_lufs, measured)?;
         slice.apply_gain(gain.linear());
@@ -133,8 +157,17 @@ impl ProcessProject {
         let clipped = !slice.format.is_float() && peak > 1.0;
         let final_lufs = self.meter.integrated_lufs(&slice)?;
         let path = project.output_dir().join(&job.file_name);
-        self.writer.write(&path, &slice).map_err(|e: PortError| ProcessError::Port(e))?;
-        Ok(AssetOutcome::Written { path, measured_lufs: measured, gain_db: gain.value(), final_lufs, peak, clipped })
+        self.writer
+            .write(&path, &slice)
+            .map_err(|e: PortError| ProcessError::Port(e))?;
+        Ok(AssetOutcome::Written {
+            path,
+            measured_lufs: measured,
+            gain_db: gain.value(),
+            final_lufs,
+            peak,
+            clipped,
+        })
     }
 }
 
@@ -148,12 +181,21 @@ mod tests {
     struct FakeMarkers(Vec<f64>);
     impl MarkerSource for FakeMarkers {
         fn read_markers(&self, _: &Path) -> Result<Vec<Marker>, PortError> {
-            Ok(self.0.iter().map(|t| Marker { position: Seconds::new(*t).unwrap(), label: String::new() }).collect())
+            Ok(self
+                .0
+                .iter()
+                .map(|t| Marker {
+                    position: Seconds::new(*t).unwrap(),
+                    label: String::new(),
+                })
+                .collect())
         }
     }
     struct FakeReader(AudioBuffer);
     impl AudioReader for FakeReader {
-        fn read(&self, _: &Path) -> Result<AudioBuffer, PortError> { Ok(self.0.clone()) }
+        fn read(&self, _: &Path) -> Result<AudioBuffer, PortError> {
+            Ok(self.0.clone())
+        }
     }
     #[derive(Default)]
     struct FakeWriter(Mutex<Vec<(PathBuf, AudioBuffer)>>);
@@ -168,7 +210,11 @@ mod tests {
     impl LoudnessMeter for PeakMeter {
         fn integrated_lufs(&self, b: &AudioBuffer) -> Result<f64, PortError> {
             let p = b.peak();
-            Ok(if p == 0.0 { f64::NEG_INFINITY } else { 20.0 * (p as f64).log10() })
+            Ok(if p == 0.0 {
+                f64::NEG_INFINITY
+            } else {
+                20.0 * (p as f64).log10()
+            })
         }
     }
 
@@ -176,7 +222,12 @@ mod tests {
         // 1 s @ 10 Hz mono: first half 0.1 amplitude, second half silent.
         let mut samples = vec![0.1f32; 5];
         samples.extend(vec![0.0f32; 5]);
-        let audio = AudioBuffer { sample_rate: 10, channels: 1, format: SampleFormat::Int { bits: 16 }, samples };
+        let audio = AudioBuffer {
+            sample_rate: 10,
+            channels: 1,
+            format: SampleFormat::Int { bits: 16 },
+            samples,
+        };
         let writer = Arc::new(FakeWriter::default());
         let uc = ProcessProject::new(
             Arc::new(FakeMarkers(markers)),
@@ -184,9 +235,14 @@ mod tests {
             writer.clone(),
             Arc::new(PeakMeter),
         );
-        let mut p = Project::new(ProjectName::new("P").unwrap(), AssetPrefix::new("VO").unwrap(), "/out".into());
+        let mut p = Project::new(
+            ProjectName::new("P").unwrap(),
+            AssetPrefix::new("VO").unwrap(),
+            "/out".into(),
+        );
         for a in assets {
-            p.add_asset(AssetName::new(a).unwrap(), Lufs::new(-6.0).unwrap()).unwrap();
+            p.add_asset(AssetName::new(a).unwrap(), Lufs::new(-6.0).unwrap())
+                .unwrap();
         }
         (uc, writer, p)
     }
@@ -195,13 +251,19 @@ mod tests {
     fn slices_and_normalises() {
         let (uc, writer, p) = setup(vec![0.0, 0.5, 0.5, 1.0], &["a", "b"]);
         let mut events = vec![];
-        let r = uc.execute(&p, Path::new("m"), Path::new("w"), &mut |e| events.push(e)).unwrap();
+        let r = uc
+            .execute(&p, Path::new("m"), Path::new("w"), &mut |e| events.push(e))
+            .unwrap();
         let written = writer.0.lock().unwrap();
         assert_eq!(written.len(), 1, "silent second slice must not be written");
         assert_eq!(written[0].0, PathBuf::from("/out/VO_a.wav"));
         assert_eq!(written[0].1.frames(), 5);
         match &r.results[0].outcome {
-            AssetOutcome::Written { final_lufs, gain_db, .. } => {
+            AssetOutcome::Written {
+                final_lufs,
+                gain_db,
+                ..
+            } => {
                 assert!((final_lufs + 6.0).abs() < 1e-4);
                 assert!((gain_db - 14.0).abs() < 1e-4);
             }
@@ -215,7 +277,9 @@ mod tests {
     #[test]
     fn aborts_on_count_mismatch_before_writing() {
         let (uc, writer, p) = setup(vec![0.0, 0.5], &["a", "b"]);
-        assert!(uc.execute(&p, Path::new("m"), Path::new("w"), &mut |_| {}).is_err());
+        assert!(uc
+            .execute(&p, Path::new("m"), Path::new("w"), &mut |_| {})
+            .is_err());
         assert!(writer.0.lock().unwrap().is_empty());
     }
 

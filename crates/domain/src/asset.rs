@@ -30,7 +30,10 @@ pub(crate) fn validate_file_component(raw: &str, allow_empty: bool) -> Result<St
     if trimmed.is_empty() && !allow_empty {
         return Err(DomainError::EmptyName);
     }
-    if trimmed.chars().any(|c| FORBIDDEN_FILE_CHARS.contains(&c) || c.is_control()) {
+    if trimmed
+        .chars()
+        .any(|c| FORBIDDEN_FILE_CHARS.contains(&c) || c.is_control())
+    {
         return Err(DomainError::InvalidFileNameChars(trimmed.to_string()));
     }
     Ok(trimmed.to_string())
@@ -60,6 +63,10 @@ pub struct AssetDefinition {
 
 impl AssetDefinition {
     pub fn new(name: AssetName, target_lufs: Lufs) -> Self {
-        Self { id: AssetId::new(), name, target_lufs }
+        Self {
+            id: AssetId::new(),
+            name,
+            target_lufs,
+        }
     }
 }

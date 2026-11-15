@@ -6,3 +6,7 @@ version.workspace = true
 [dependencies]
 domain.workspace = true
 application.workspace = true
+hound = "3.5"
+ebur128 = "0.1.11"
+# Runtime: atomic temp-file + rename for WavWriter (also used by tests).
+tempfile = "3"

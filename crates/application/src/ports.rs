@@ -3,7 +3,7 @@ use domain::{Marker, Project, ProjectId};
 use std::path::Path;
 
 /// Reads markers from a MIDI file, resolving tick positions to absolute seconds
-/// using the file's tempo map. Markers are returned in file order.
+/// using the file's tempo map. Markers are returned sorted by time (stable).
 pub trait MarkerSource: Send + Sync {
     fn read_markers(&self, midi_path: &Path) -> Result<Vec<Marker>, PortError>;
 }

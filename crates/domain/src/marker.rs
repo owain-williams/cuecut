@@ -50,7 +50,7 @@ pub fn pair_markers(markers: &[Marker]) -> Result<Vec<Region>, DomainError> {
     if markers.is_empty() {
         return Err(DomainError::NoMarkers);
     }
-    if markers.len() % 2 != 0 {
+    if !markers.len().is_multiple_of(2) {
         return Err(DomainError::OddMarkerCount(markers.len()));
     }
     let mut sorted: Vec<&Marker> = markers.iter().collect();
@@ -58,8 +58,8 @@ pub fn pair_markers(markers: &[Marker]) -> Result<Vec<Region>, DomainError> {
     sorted.sort_by(|a, b| a.position.value().total_cmp(&b.position.value()));
 
     let mut regions: Vec<Region> = Vec::with_capacity(sorted.len() / 2);
-    for (index, pair) in sorted.chunks_exact(2).enumerate() {
-        let (inn, out) = (pair[0], pair[1]);
+    for (index, [inn, out]) in sorted.as_chunks::<2>().0.iter().enumerate() {
+        let (inn, out) = (*inn, *out);
         if out.position.value() <= inn.position.value() {
             return Err(DomainError::EmptyOrInvertedRegion {
                 index,
@@ -72,7 +72,11 @@ pub fn pair_markers(markers: &[Marker]) -> Result<Vec<Region>, DomainError> {
                 return Err(DomainError::OverlappingRegions { index });
             }
         }
-        regions.push(Region { start: inn.position, end: out.position, label: inn.label.clone() });
+        regions.push(Region {
+            start: inn.position,
+            end: out.position,
+            label: inn.label.clone(),
+        });
     }
     Ok(regions)
 }
@@ -82,7 +86,10 @@ mod tests {
     use super::*;
 
     fn m(t: f64) -> Marker {
-        Marker { position: Seconds::new(t).unwrap(), label: format!("m{t}") }
+        Marker {
+            position: Seconds::new(t).unwrap(),
+            label: format!("m{t}"),
+        }
     }
 
     #[test]

@@ -68,6 +68,9 @@ mod tests {
     #[test]
     fn silent_audio_is_an_error() {
         let t = Lufs::new(-16.0).unwrap();
-        assert_eq!(Decibels::to_reach(t, f64::NEG_INFINITY), Err(DomainError::SilentAudio));
+        assert_eq!(
+            Decibels::to_reach(t, f64::NEG_INFINITY),
+            Err(DomainError::SilentAudio)
+        );
     }
 }

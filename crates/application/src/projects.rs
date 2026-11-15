@@ -1,4 +1,7 @@
-use crate::{error::ProjectServiceError, ports::{ProjectRepository, ProjectSummary}};
+use crate::{
+    error::ProjectServiceError,
+    ports::{ProjectRepository, ProjectSummary},
+};
 use domain::{AssetPrefix, Project, ProjectId, ProjectName};
 use std::{path::PathBuf, sync::Arc};
 
@@ -21,8 +24,17 @@ impl ProjectService {
         Ok(self.repo.load(id)?)
     }
 
-    pub fn create(&self, name: &str, prefix: &str, output_dir: PathBuf) -> Result<Project, ProjectServiceError> {
-        let p = Project::new(ProjectName::new(name)?, AssetPrefix::new(prefix)?, output_dir);
+    pub fn create(
+        &self,
+        name: &str,
+        prefix: &str,
+        output_dir: PathBuf,
+    ) -> Result<Project, ProjectServiceError> {
+        let p = Project::new(
+            ProjectName::new(name)?,
+            AssetPrefix::new(prefix)?,
+            output_dir,
+        );
         self.repo.save(&p)?;
         Ok(p)
     }
@@ -32,7 +44,11 @@ impl ProjectService {
     }
 
     /// Duplicate a stored project. Name defaults to "<name> copy".
-    pub fn duplicate(&self, id: ProjectId, new_name: Option<&str>) -> Result<Project, ProjectServiceError> {
+    pub fn duplicate(
+        &self,
+        id: ProjectId,
+        new_name: Option<&str>,
+    ) -> Result<Project, ProjectServiceError> {
         let src = self.repo.load(id)?;
         let name = match new_name {
             Some(n) => ProjectName::new(n)?,

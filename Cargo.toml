@@ -12,7 +12,6 @@ members = [
 [workspace.package]
 edition = "2021"
 version = "0.1.0"
-license = "UNLICENSED"
 
 [workspace.dependencies]
 domain = { path = "crates/domain" }
@@ -22,6 +21,3 @@ infra-audio = { path = "crates/infra-audio" }
 infra-persistence = { path = "crates/infra-persistence" }
 thiserror = "2"
 uuid = { version = "1", features = ["v4", "serde"] }
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-tempfile = "3"
