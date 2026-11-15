@@ -7,7 +7,7 @@
 #         target/release/bundle/osx/Riot-Asset-Slicer-<version>-macos.zip (with --zip)
 #
 # Set CARGO_BUILD_TARGET (e.g. aarch64-apple-darwin) to bundle a specific target.
-# The bundle is NOT signed or notarized; see the placeholder step below.
+# Signs with a Developer ID identity if present; notarizes when NOTARY_PROFILE is set.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -79,17 +79,37 @@ PLIST
 
 plutil -lint "$APP/Contents/Info.plist"
 
-# --- Code signing / notarization (PLACEHOLDER) -----------------------------
-# Not done: no Developer ID identity is available. When one is, run e.g.:
-#
-#   codesign --force --options runtime --timestamp \
-#       --sign "Developer ID Application: <Team Name> (<TEAMID>)" "$APP"
-#   ditto -c -k --keepParent "$APP" notarize.zip
-#   xcrun notarytool submit notarize.zip --keychain-profile "<profile>" --wait
-#   xcrun stapler staple "$APP"
-#
-# Until then, Gatekeeper blocks the downloaded app: right-click > Open, or run
-#   xattr -dr com.apple.quarantine "/Applications/Riot Asset Slicer.app"
+# --- Code signing / notarization -------------------------------------------
+# SIGN_IDENTITY  Developer ID identity to sign with. Defaults to the first
+#                "Developer ID Application" identity in the keychain. Set to "-"
+#                to skip signing.
+# NOTARY_PROFILE notarytool keychain profile (created once with
+#                `xcrun notarytool store-credentials <profile> ...`). When set,
+#                the signed app is submitted to Apple, waited on, and stapled.
+if [ -z "${SIGN_IDENTITY:-}" ]; then
+    SIGN_IDENTITY="$(security find-identity -v -p codesigning \
+        | sed -n 's/.*"\(Developer ID Application: [^"]*\)".*/\1/p' | head -1)"
+fi
+if [ -n "$SIGN_IDENTITY" ] && [ "$SIGN_IDENTITY" != "-" ]; then
+    codesign --force --options runtime --timestamp \
+        --sign "$SIGN_IDENTITY" "$APP"
+    codesign --verify --deep --strict --verbose=2 "$APP"
+    echo "signed with: $SIGN_IDENTITY"
+    if [ -n "${NOTARY_PROFILE:-}" ]; then
+        NOTARY_ZIP="$OUT_DIR/notarize.zip"
+        rm -f "$NOTARY_ZIP"
+        ditto -c -k --keepParent "$APP" "$NOTARY_ZIP"
+        xcrun notarytool submit "$NOTARY_ZIP" --keychain-profile "$NOTARY_PROFILE" --wait
+        rm -f "$NOTARY_ZIP"
+        xcrun stapler staple "$APP"
+        xcrun stapler validate "$APP"
+        spctl --assess --type execute --verbose=2 "$APP"
+    else
+        echo "not notarized (set NOTARY_PROFILE to notarize)"
+    fi
+else
+    echo "unsigned: no Developer ID Application identity (Gatekeeper will block downloads)"
+fi
 # ---------------------------------------------------------------------------
 
 echo "bundled: $APP"
