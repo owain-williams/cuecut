@@ -35,13 +35,12 @@ impl Services {
     }
 }
 
-/// `~/Documents/Riot Asset Slicer` (falls back to the home dir, then the CWD).
+/// `~/Documents/cuecut` (falls back to the home dir, then the CWD).
 fn default_output_dir() -> PathBuf {
     let base = directories::UserDirs::new().map(|u| {
         u.document_dir()
             .map(PathBuf::from)
             .unwrap_or_else(|| u.home_dir().to_path_buf())
     });
-    base.unwrap_or_else(|| PathBuf::from("."))
-        .join("Riot Asset Slicer")
+    base.unwrap_or_else(|| PathBuf::from(".")).join("cuecut")
 }

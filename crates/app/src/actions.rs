@@ -11,7 +11,7 @@ use gpui::{
 use gpui_component::{input, Root};
 
 actions!(
-    riot_asset_slicer,
+    cuecut,
     [
         Quit,
         About,
@@ -20,12 +20,44 @@ actions!(
         DuplicateProject,
         DeleteProject,
         ProcessProject,
+        ChooseInputs,
+        CancelProcess,
+        ShowShortcuts,
         Minimize,
         Zoom,
     ]
 );
 
-pub const APP_NAME: &str = "Riot Asset Slicer";
+pub const APP_NAME: &str = "cuecut";
+pub const TAGLINE: &str = "Audio, ready for play.";
+
+/// Every app shortcut, for the Keyboard Shortcuts sheet (Help menu, sidebar, ⌘/).
+/// Keys use the platform's own notation.
+pub fn shortcut_list() -> Vec<(&'static str, &'static str)> {
+    let mac = cfg!(target_os = "macos");
+    let k = |m: &'static str, o: &'static str| if mac { m } else { o };
+    vec![
+        (k("⌘N", "Ctrl+N"), "New project"),
+        (k("⌘D", "Ctrl+D"), "Duplicate project"),
+        (k("⌘⌫", "Ctrl+Delete"), "Delete project"),
+        (k("⌘S", "Ctrl+S"), "Save project"),
+        (
+            k("⌘O", "Ctrl+O"),
+            "Choose MIDI and WAV (or drop them on the window)",
+        ),
+        (k("⌘⇧N", "Ctrl+Shift+N"), "Add asset"),
+        (
+            k("⌥↑ / ⌥↓", "Alt+↑ / Alt+↓"),
+            "Move the focused asset up / down",
+        ),
+        ("↑ / ↓, Space", "Move through markers, check or uncheck"),
+        (k("⌘↩", "Ctrl+Enter"), "Process"),
+        (k("⌘. or Esc", "Ctrl+. or Esc"), "Cancel processing"),
+        ("Esc", "Close the results screen"),
+        ("↑ / ↓, Enter", "Move through projects, open"),
+        (k("⌘/", "Ctrl+/"), "Show this list"),
+    ]
+}
 
 /// `cmd` on macOS, `ctrl` elsewhere (GPUI's `secondary` modifier).
 pub fn bind_keys(cx: &mut App) {
@@ -34,6 +66,9 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("secondary-s", SaveProject, None),
         KeyBinding::new("secondary-d", DuplicateProject, None),
         KeyBinding::new("secondary-enter", ProcessProject, None),
+        KeyBinding::new("secondary-o", ChooseInputs, None),
+        KeyBinding::new("secondary-.", CancelProcess, None),
+        KeyBinding::new("secondary-/", ShowShortcuts, None),
     ]);
     #[cfg(target_os = "macos")]
     cx.bind_keys([
@@ -69,7 +104,10 @@ pub fn set_menus(cx: &mut App) {
                 MenuItem::action("Duplicate", DuplicateProject),
                 MenuItem::separator(),
                 MenuItem::action("Save", SaveProject),
+                MenuItem::separator(),
+                MenuItem::action("Choose MIDI and WAV…", ChooseInputs),
                 MenuItem::action("Process", ProcessProject),
+                MenuItem::action("Cancel Processing", CancelProcess),
                 MenuItem::separator(),
                 MenuItem::action("Delete…", DeleteProject),
             ],
@@ -92,6 +130,10 @@ pub fn set_menus(cx: &mut App) {
                 MenuItem::action("Minimize", Minimize),
                 MenuItem::action("Zoom", Zoom),
             ],
+        },
+        Menu {
+            name: "Help".into(),
+            items: vec![MenuItem::action("Keyboard Shortcuts", ShowShortcuts)],
         },
     ]);
 }
@@ -121,6 +163,9 @@ pub fn register(cx: &mut App, window: WindowHandle<Root>, view: WeakEntity<AppVi
     route::<DuplicateProject>(cx, window, view.clone(), AppView::duplicate_selected);
     route::<DeleteProject>(cx, window, view.clone(), AppView::delete_selected);
     route::<ProcessProject>(cx, window, view.clone(), AppView::process);
+    route::<ChooseInputs>(cx, window, view.clone(), AppView::choose_inputs);
+    route::<CancelProcess>(cx, window, view.clone(), AppView::cancel_process);
+    route::<ShowShortcuts>(cx, window, view.clone(), AppView::show_shortcuts);
     route::<About>(cx, window, view.clone(), AppView::about);
     route::<Minimize>(cx, window, view.clone(), |_, w, _| w.minimize_window());
     route::<Zoom>(cx, window, view.clone(), |_, w, _| w.zoom_window());

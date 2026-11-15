@@ -7,11 +7,11 @@ use crate::state::{
     process::{result_rows, ResultCounts, RunStatus},
 };
 use crate::{
-    actions::ProcessProject,
+    actions::{CancelProcess, ChooseInputs, ProcessProject},
     theme,
     views::widgets::{self, cell},
 };
-use gpui::{div, prelude::*, px, AnyElement, Context, FontWeight};
+use gpui::{div, prelude::*, px, AnyElement, Context, ExternalPaths, FontWeight};
 use gpui_component::{
     button::{Button, ButtonVariants},
     h_flex,
@@ -20,14 +20,30 @@ use gpui_component::{
 };
 use std::path::PathBuf;
 
-const PREVIEW_COLS: [(&str, Option<f32>); 6] = [
-    ("#", Some(32.)),
-    ("In", Some(100.)),
-    ("Out", Some(100.)),
-    ("Length", Some(100.)),
-    ("Marker label", None),
-    ("→ Asset", None),
+/// `(title, width, numeric)`. Numeric columns are tabular and right-aligned.
+const PREVIEW_COLS: [(&str, Option<f32>, bool); 6] = [
+    ("#", Some(32.), true),
+    ("In", Some(96.), true),
+    ("Out", Some(96.), true),
+    ("Length", Some(96.), true),
+    ("Marker label", None, false),
+    ("Asset", None, false),
 ];
+
+fn preview_cell(i: usize, content: impl IntoElement) -> gpui::Div {
+    let (_, width, numeric) = PREVIEW_COLS[i];
+    let c = cell(content, width);
+    if numeric {
+        widgets::tabular(c.text_right().pr_3())
+    } else {
+        c
+    }
+}
+
+#[cfg(target_os = "macos")]
+const CHOOSE_INPUTS_KEY: &str = "⌘O";
+#[cfg(not(target_os = "macos"))]
+const CHOOSE_INPUTS_KEY: &str = "Ctrl+O";
 
 impl ProjectEditor {
     pub(super) fn render_process_panel(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -69,14 +85,37 @@ impl ProjectEditor {
         };
 
         let hint: Option<String> = if self.midi_path.is_none() || self.wav_path.is_none() {
-            Some("Choose a MIDI file and a WAV file to process.".into())
+            Some(format!(
+                "Choose a MIDI file and a WAV file, or drop both here ({CHOOSE_INPUTS_KEY})."
+            ))
         } else if self.has_errors() {
             Some("Fix the highlighted project fields first.".into())
         } else {
             self.selection_blocker()
         };
 
+        let can_process = self.can_process();
+        let drop_bg = cx.theme().primary.opacity(0.06);
+        let drop_border = cx.theme().primary;
+        let process = Button::new("process")
+            .label("Process")
+            .loading(self.run.is_running())
+            .disabled(!can_process)
+            .tooltip_with_action("Process", &ProcessProject, None)
+            .on_click(cx.listener(|this, _, window, cx| this.process(window, cx)));
+        // The one filled Ember button, but only once it can actually run; a disabled
+        // filled button reads as a muddy enabled one.
+        let process = if can_process {
+            process.primary()
+        } else {
+            process
+        };
+
         widgets::section("Process", cx)
+            .id("process-section")
+            .drag_over::<ExternalPaths>(move |style, _, _, _| {
+                style.bg(drop_bg).border_color(drop_border)
+            })
             .child(picker(
                 "pick-midi",
                 "MIDI",
@@ -91,20 +130,28 @@ impl ProjectEditor {
                 PickTarget::Wav,
                 cx,
             ))
+            .children(
+                self.drop_error
+                    .clone()
+                    .map(|e| widgets::error_text(e, cx).text_sm()),
+            )
             .child(self.render_preview(cx))
             .child(
                 h_flex()
                     .gap_3()
                     .items_center()
-                    .child(
-                        Button::new("process")
-                            .primary()
-                            .label("Process")
-                            .loading(self.run.is_running())
-                            .disabled(!self.can_process())
-                            .tooltip_with_action("Process", &ProcessProject, None)
-                            .on_click(cx.listener(|this, _, window, cx| this.process(window, cx))),
-                    )
+                    .child(process)
+                    .when(self.midi_path.is_none() || self.wav_path.is_none(), |d| {
+                        d.child(
+                            Button::new("choose-inputs")
+                                .small()
+                                .ghost()
+                                .label("Choose both…")
+                                .disabled(self.run.is_running())
+                                .tooltip_with_action("Choose MIDI and WAV", &ChooseInputs, None)
+                                .on_click(cx.listener(|this, _, _, cx| this.choose_inputs(cx))),
+                        )
+                    })
                     .children(hint.map(|h| widgets::muted(h, cx))),
             )
             .child(self.render_run_status(cx))
@@ -119,9 +166,14 @@ impl ProjectEditor {
         };
         let picker = match preview {
             MarkerPreview::Error(e) => {
-                return widgets::error_text(format!("MIDI problem: {e}"), cx)
-                    .text_sm()
-                    .into_any_element()
+                return widgets::error_text(
+                    format!(
+                        "Could not read this MIDI file ({e}). Export it again from your DAW, or choose another file."
+                    ),
+                    cx,
+                )
+                .text_sm()
+                .into_any_element()
             }
             MarkerPreview::Loaded(p) => p,
         };
@@ -171,12 +223,12 @@ impl ProjectEditor {
             widgets::table_row(
                 row.index,
                 vec![
-                    cell(format!("{}", row.index + 1), PREVIEW_COLS[0].1).into_any_element(),
-                    cell(start, PREVIEW_COLS[1].1).into_any_element(),
-                    cell(end, PREVIEW_COLS[2].1).into_any_element(),
-                    cell(len, PREVIEW_COLS[3].1).into_any_element(),
-                    cell(label, PREVIEW_COLS[4].1).into_any_element(),
-                    cell(asset, PREVIEW_COLS[5].1).into_any_element(),
+                    preview_cell(0, format!("{}", row.index + 1)).into_any_element(),
+                    preview_cell(1, start).into_any_element(),
+                    preview_cell(2, end).into_any_element(),
+                    preview_cell(3, len).into_any_element(),
+                    preview_cell(4, label).into_any_element(),
+                    preview_cell(5, asset).into_any_element(),
                 ],
                 row.is_unmatched().then_some(danger_bg),
                 cx,
@@ -185,13 +237,18 @@ impl ProjectEditor {
         v_flex()
             .gap_1()
             .child(
-                div()
+                widgets::tabular(div())
                     .text_sm()
                     .font_weight(FontWeight::MEDIUM)
                     .child(format!(
-                        "Selected regions: {}  ·  Assets: {}",
-                        regions,
-                        self.project.assets().len()
+                        "{regions} region{} · {} asset{}",
+                        if regions == 1 { "" } else { "s" },
+                        self.project.assets().len(),
+                        if self.project.assets().len() == 1 {
+                            ""
+                        } else {
+                            "s"
+                        }
                     )),
             )
             .children(table.mismatch.map(|m| widgets::error_text(m, cx).text_sm()))
@@ -201,7 +258,11 @@ impl ProjectEditor {
                     .border_1()
                     .border_color(cx.theme().border)
                     .overflow_hidden()
-                    .child(widgets::header_row(&PREVIEW_COLS, cx))
+                    .child(widgets::header_cells(
+                        (0..PREVIEW_COLS.len())
+                            .map(|i| preview_cell(i, PREVIEW_COLS[i].0).into_any_element()),
+                        cx,
+                    ))
                     .children(rows),
             )
             .into_any_element()
@@ -211,26 +272,48 @@ impl ProjectEditor {
     fn render_run_status(&self, cx: &mut Context<Self>) -> AnyElement {
         match &self.run {
             RunStatus::Idle => div().into_any_element(),
-            RunStatus::Running(_) => v_flex()
-                .gap_1()
-                .child(widgets::muted(
-                    self.run.progress_text().unwrap_or_default(),
-                    cx,
-                ))
-                .child(Progress::new().value(self.run.fraction() * 100.0))
-                .into_any_element(),
-            RunStatus::Aborted(e) => {
-                widgets::error_text(format!("Processing stopped, nothing was written: {e}"), cx)
-                    .text_sm()
+            RunStatus::Running(_) => {
+                let cancelling = self.cancelling();
+                let text = if cancelling {
+                    "Stopping after the current file…".to_string()
+                } else {
+                    self.run.progress_text().unwrap_or_default()
+                };
+                v_flex()
+                    .gap_1()
+                    .child(
+                        h_flex()
+                            .gap_3()
+                            .items_center()
+                            .child(widgets::tabular(widgets::muted(text, cx)).flex_1())
+                            .child(
+                                Button::new("cancel-process")
+                                    .small()
+                                    .label("Cancel")
+                                    .disabled(cancelling)
+                                    .tooltip_with_action(
+                                        "Stop after the current file",
+                                        &CancelProcess,
+                                        None,
+                                    )
+                                    .on_click(
+                                        cx.listener(|this, _, _, cx| this.cancel_process(cx)),
+                                    ),
+                            ),
+                    )
+                    .child(Progress::new().value(self.run.fraction() * 100.0))
                     .into_any_element()
             }
+            RunStatus::Aborted(e) => widgets::error_text(format!("Nothing was written. {e}"), cx)
+                .text_sm()
+                .into_any_element(),
             RunStatus::Finished(report) => {
-                let counts = ResultCounts::of(&result_rows(report));
+                let counts = ResultCounts::of_report(report, &result_rows(report));
                 h_flex()
                     .gap_3()
                     .items_center()
                     .child(
-                        div()
+                        widgets::tabular(div())
                             .text_sm()
                             .font_weight(FontWeight::MEDIUM)
                             .child(format!("Last run: {}", counts.summary())),
@@ -244,7 +327,7 @@ impl ProjectEditor {
                     .child(
                         Button::new("reveal-output")
                             .small()
-                            .ghost()
+                            .outline()
                             .label(REVEAL_LABEL)
                             .tooltip(self.project.output_dir().display().to_string())
                             .on_click(cx.listener(|this, _, _, cx| {

@@ -43,7 +43,7 @@ impl ProjectName {
     }
 }
 
-/// File-name prefix applied to every asset, e.g. `VO_Ahri`. May be empty.
+/// File-name prefix applied to every asset, e.g. `VO_Guide`. May be empty.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AssetPrefix(String);
 
@@ -243,8 +243,8 @@ mod tests {
 
     fn p() -> Project {
         Project::new(
-            ProjectName::new("Ahri VO").unwrap(),
-            AssetPrefix::new("VO_Ahri").unwrap(),
+            ProjectName::new("Guide VO").unwrap(),
+            AssetPrefix::new("VO_Guide").unwrap(),
             "/out".into(),
         )
     }
@@ -309,7 +309,7 @@ mod tests {
         let mut a = p();
         let id = a.add_asset(n("Attack 01"), l(-16.0)).unwrap();
         let asset = a.assets()[0].clone();
-        assert_eq!(a.output_file_name(&asset), "VO_Ahri_Attack 01.wav");
+        assert_eq!(a.output_file_name(&asset), "VO_Guide_Attack 01.wav");
         a.set_asset_prefix(AssetPrefix::new("VO-").unwrap());
         assert_eq!(a.output_file_name(&asset), "VO-Attack 01.wav");
         a.set_asset_prefix(AssetPrefix::new("").unwrap());

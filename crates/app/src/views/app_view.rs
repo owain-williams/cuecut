@@ -1,10 +1,16 @@
 //! Top-level window content: project list sidebar + editor for the selected project.
-use crate::{actions::APP_NAME, services::Services, state::naming::unique_name, theme};
+use crate::{
+    actions::{APP_NAME, TAGLINE},
+    assets,
+    services::Services,
+    state::naming::unique_name,
+    theme,
+};
 use application::ProjectSummary;
 use domain::ProjectId;
 use gpui::{
-    actions, div, prelude::*, Context, Entity, FocusHandle, KeyBinding, PromptLevel, Subscription,
-    Window,
+    actions, div, prelude::*, px, svg, Context, Entity, FocusHandle, KeyBinding, PromptLevel,
+    Subscription, Window,
 };
 use gpui_component::{h_flex, v_flex, ActiveTheme};
 
@@ -17,6 +23,11 @@ use super::{
 actions!(project_list, [SelectPrev, SelectNext, OpenSelected]);
 
 /// Key context of the focusable project list in the sidebar.
+#[cfg(target_os = "macos")]
+const NEW_KEY: &str = "⌘N";
+#[cfg(not(target_os = "macos"))]
+const NEW_KEY: &str = "Ctrl+N";
+
 pub(super) const PROJECT_LIST_CONTEXT: &str = "ProjectList";
 
 /// Default name for new projects ("New project", "New project 2", ...).
@@ -83,7 +94,11 @@ impl AppView {
     fn refresh_list(&mut self) {
         match self.services.projects.list() {
             Ok(list) => self.projects = list,
-            Err(e) => self.error = Some(format!("Could not list projects: {e}")),
+            Err(e) => {
+                self.error = Some(format!(
+                    "Could not list projects: {e}. Check that the projects folder exists and can be read."
+                ))
+            }
         }
         if self.cursor.is_some_and(|c| c >= self.projects.len()) {
             self.cursor = None;
@@ -189,7 +204,11 @@ impl AppView {
                 self.cursor = None;
                 self.error = None;
             }
-            Err(e) => self.error = Some(format!("Could not open project: {e}")),
+            Err(e) => {
+                self.error = Some(format!(
+                    "Could not open the project: {e}. The file may be damaged or from a newer version of cuecut."
+                ))
+            }
         }
         cx.notify();
     }
@@ -272,8 +291,13 @@ impl AppView {
                 Ok(p) => {
                     this.refresh_list();
                     this.load(p.id(), window, cx);
+                    this.focus_editor_name(window, cx);
                 }
-                Err(e) => this.error = Some(format!("Could not create project: {e}")),
+                Err(e) => {
+                    this.error = Some(format!(
+                        "Could not create a project: {e}. Check that the projects folder exists and is writable."
+                    ))
+                }
             }
             cx.notify();
         });
@@ -286,6 +310,25 @@ impl AppView {
     pub fn process(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(editor) = &self.editor {
             editor.update(cx, |e, cx| e.process(window, cx));
+        }
+    }
+
+    pub fn choose_inputs(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        if let Some(editor) = &self.editor {
+            editor.update(cx, |e, cx| e.choose_inputs(cx));
+        }
+    }
+
+    pub fn cancel_process(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        if let Some(editor) = &self.editor {
+            editor.update(cx, |e, cx| e.cancel_process(cx));
+        }
+    }
+
+    /// After New / Duplicate: put the cursor in the project name, ready to type.
+    fn focus_editor_name(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(editor) = &self.editor {
+            editor.update(cx, |e, cx| e.focus_name(window, cx));
         }
     }
 
@@ -304,8 +347,13 @@ impl AppView {
             Ok(copy) => {
                 self.refresh_list();
                 self.load(copy.id(), window, cx);
+                self.focus_editor_name(window, cx);
             }
-            Err(e) => self.error = Some(format!("Could not duplicate project: {e}")),
+            Err(e) => {
+                self.error = Some(format!(
+                "Could not duplicate the project: {e}. Check that the projects folder is writable."
+            ))
+            }
         }
         cx.notify();
     }
@@ -345,11 +393,41 @@ impl AppView {
                             this.load(first, window, cx);
                         }
                     }
-                    Err(e) => this.error = Some(format!("Could not delete project: {e}")),
+                    Err(e) => {
+                        this.error = Some(format!(
+                            "Could not delete the project: {e}. Check that the projects folder is writable."
+                        ))
+                    }
                 }
                 cx.notify();
             })
             .ok();
+        })
+        .detach();
+    }
+
+    /// Every shortcut in one place; the only way to discover them on Windows, which
+    /// has no menu bar.
+    pub fn show_shortcuts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.prompt_open {
+            return;
+        }
+        self.prompt_open = true;
+        let detail = crate::actions::shortcut_list()
+            .into_iter()
+            .map(|(keys, what)| format!("{keys}    {what}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let answer = window.prompt(
+            PromptLevel::Info,
+            "Keyboard shortcuts",
+            Some(&detail),
+            &["OK"],
+            cx,
+        );
+        cx.spawn_in(window, async move |this, cx| {
+            answer.await.ok();
+            this.update(cx, |this, _| this.prompt_open = false).ok();
         })
         .detach();
     }
@@ -360,7 +438,7 @@ impl AppView {
         }
         self.prompt_open = true;
         let detail = format!(
-            "Version {}\n\nSlices a WAV by MIDI marker pairs and loudness-normalises each slice.",
+            "{TAGLINE}\n\nVersion {}\n\nSlices a WAV by MIDI marker pairs and loudness-normalises each slice.",
             env!("CARGO_PKG_VERSION")
         );
         let answer = window.prompt(PromptLevel::Info, APP_NAME, Some(&detail), &["OK"], cx);
@@ -395,8 +473,15 @@ impl Render for AppView {
                 .size_full()
                 .items_center()
                 .justify_center()
+                .gap_3()
+                .child(
+                    svg()
+                        .path(assets::MARK)
+                        .size(px(32.))
+                        .text_color(cx.theme().muted_foreground.opacity(0.5)),
+                )
                 .child(widgets::muted(
-                    "Create or select a project to get started.",
+                    format!("Select a project, or press {NEW_KEY} to create one."),
                     cx,
                 )),
         };

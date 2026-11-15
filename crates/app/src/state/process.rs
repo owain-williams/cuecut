@@ -131,18 +131,41 @@ pub fn result_rows(report: &ProcessReport) -> Vec<ResultRow> {
 /// Counts behind the results headline.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct ResultCounts {
+    /// Assets attempted (one row each).
     pub total: usize,
     pub on_target: usize,
     pub off_target: usize,
     pub clipped: usize,
     pub failed: usize,
+    /// Assets the run would have produced; more than `total` when it was cancelled.
+    pub planned: usize,
+    pub cancelled: bool,
+}
+
+/// What the results headline says after the file count.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Verdict {
+    /// Every attempted file was written and is on target.
+    AllOnTarget,
+    /// Files that are off target, clipped or failed. `failed` is true when any failed.
+    NeedAttention { count: usize, failed: bool },
 }
 
 impl ResultCounts {
+    /// Counts for a finished run, including whether it was cancelled.
+    pub fn of_report(report: &ProcessReport, rows: &[ResultRow]) -> Self {
+        Self {
+            planned: report.planned.max(rows.len()),
+            cancelled: report.cancelled,
+            ..Self::of(rows)
+        }
+    }
+
     pub fn of(rows: &[ResultRow]) -> Self {
         rows.iter().fold(
             Self {
                 total: rows.len(),
+                planned: rows.len(),
                 ..Self::default()
             },
             |mut c, r| {
@@ -161,20 +184,53 @@ impl ResultCounts {
         self.total - self.failed
     }
 
-    /// "12 files written", "11 of 12 files written", "No files written".
+    /// Files needing a second look: off target, clipped or failed.
+    pub fn problems(&self) -> usize {
+        self.off_target + self.clipped + self.failed
+    }
+
+    /// "12 files written", "11 of 12 files written", "No files written",
+    /// "Cancelled: 5 of 12 files written".
     pub fn headline(&self) -> String {
         let plural = |n: usize| if n == 1 { "file" } else { "files" };
-        match (self.written(), self.failed) {
+        let written = self.written();
+        if self.cancelled {
+            return format!(
+                "Cancelled: {written} of {} {} written",
+                self.planned,
+                plural(self.planned)
+            );
+        }
+        match (written, self.failed) {
             (0, _) => "No files written".into(),
             (w, 0) => format!("{w} {} written", plural(w)),
             (w, _) => format!("{w} of {} {} written", self.total, plural(self.total)),
         }
     }
 
+    /// The outcome after the count, so the headline never reads as success while
+    /// files are off target. `None` when nothing was attempted.
+    pub fn verdict(&self) -> Option<Verdict> {
+        match (self.total, self.problems()) {
+            (0, _) => None,
+            (_, 0) => Some(Verdict::AllOnTarget),
+            (_, count) => Some(Verdict::NeedAttention {
+                count,
+                failed: self.failed > 0,
+            }),
+        }
+    }
+
     /// One line for the editor once the results screen is closed.
     pub fn summary(&self) -> String {
         let mut parts = vec![format!("{} written", self.written())];
-        if self.on_target == self.total {
+        if self.cancelled {
+            parts.push(format!(
+                "cancelled after {} of {}",
+                self.total, self.planned
+            ));
+        }
+        if self.total > 0 && self.on_target == self.total {
             parts.push("all on target".into());
         } else {
             for (n, label) in [
@@ -189,6 +245,30 @@ impl ResultCounts {
         }
         parts.join(" · ")
     }
+}
+
+impl Verdict {
+    pub fn text(&self) -> String {
+        match self {
+            Verdict::AllOnTarget => "all on target".into(),
+            Verdict::NeedAttention { count: 1, .. } => "1 needs attention".into(),
+            Verdict::NeedAttention { count, .. } => format!("{count} need attention"),
+        }
+    }
+}
+
+/// Display order for result rows: worst first (failed, clipped, off target, on
+/// target), keeping asset order within each status. Returns indexes into `rows`.
+pub fn problems_first(rows: &[ResultRow]) -> Vec<usize> {
+    let rank = |s: &ResultStatus| match s {
+        ResultStatus::Failed(_) => 0,
+        ResultStatus::Clipped => 1,
+        ResultStatus::OffTarget => 2,
+        ResultStatus::OnTarget => 3,
+    };
+    let mut order: Vec<usize> = (0..rows.len()).collect();
+    order.sort_by_key(|&i| rank(&rows[i].status));
+    order
 }
 
 /// `+0.1 LU`. Deviation is shown to one decimal like every other loudness figure.
@@ -231,6 +311,8 @@ mod tests {
                     },
                 },
             ],
+            cancelled: false,
+            planned: 2,
         }
     }
 
@@ -246,7 +328,16 @@ mod tests {
         assert_eq!(rows[1].deviation, None);
         let c = ResultCounts::of(&rows);
         assert_eq!(c.headline(), "1 of 2 files written");
+        assert_eq!(
+            c.verdict(),
+            Some(Verdict::NeedAttention {
+                count: 2,
+                failed: true
+            })
+        );
+        assert_eq!(c.verdict().unwrap().text(), "2 need attention");
         assert_eq!(c.summary(), "1 written · 1 clipped · 1 failed");
+        assert_eq!(problems_first(&rows), vec![1, 0]);
     }
 
     #[test]
@@ -271,6 +362,24 @@ mod tests {
         let rows = result_rows(&r);
         assert_eq!(rows[0].status, ResultStatus::OffTarget);
         assert_eq!(ResultCounts::of(&rows).headline(), "1 file written");
+        assert_eq!(
+            ResultCounts::of(&rows).verdict().unwrap().text(),
+            "1 needs attention"
+        );
+    }
+
+    #[test]
+    fn cancelled_run_headline() {
+        let mut r = report();
+        r.cancelled = true;
+        r.planned = 5;
+        let rows = result_rows(&r);
+        let c = ResultCounts::of_report(&r, &rows);
+        assert_eq!(c.headline(), "Cancelled: 1 of 5 files written");
+        assert_eq!(
+            c.summary(),
+            "1 written · cancelled after 2 of 5 · 1 clipped · 1 failed"
+        );
     }
 
     #[test]

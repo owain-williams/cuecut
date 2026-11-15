@@ -1,6 +1,6 @@
-//! Brand header, project list (keyboard navigable) and New / Duplicate / Delete.
-use crate::{actions, assets};
-use gpui::{div, img, prelude::*, px, Context, FontWeight, Window};
+//! cuecut lockup, project list (keyboard navigable) and New / Duplicate / Delete.
+use crate::actions;
+use gpui::{div, prelude::*, px, Context, FontWeight, Window};
 use gpui_component::{
     button::{Button, ButtonVariants},
     h_flex, v_flex, ActiveTheme, Disableable, Sizable,
@@ -11,9 +11,10 @@ use super::{
     widgets,
 };
 
-/// Logomark is 773x682 px; shown 20 px tall.
-const LOGO_H: f32 = 20.;
-const LOGO_W: f32 = LOGO_H * 773. / 682.;
+#[cfg(target_os = "macos")]
+const NEW_KEY: &str = "⌘N";
+#[cfg(not(target_os = "macos"))]
+const NEW_KEY: &str = "Ctrl+N";
 
 impl AppView {
     pub(super) fn render_sidebar(
@@ -29,22 +30,24 @@ impl AppView {
             let selected = self.selected == Some(id);
             let show_ring = list_focused && cursor == Some(i);
             let theme = cx.theme();
+            // Selection is Ember (fill + border); the keyboard cursor is a separate
+            // foreground ring, so the two never look alike.
+            let border = if show_ring {
+                theme.foreground
+            } else if selected {
+                theme.list_active_border
+            } else {
+                theme.transparent
+            };
             div()
                 .id(("project", i))
                 .px_3()
                 .py_2()
                 .rounded_md()
                 .border_2()
-                .border_color(if show_ring {
-                    theme.ring
-                } else {
-                    theme.transparent
-                })
+                .border_color(border)
                 .cursor_pointer()
-                .when(selected, |d| {
-                    d.bg(theme.sidebar_accent)
-                        .text_color(theme.sidebar_accent_foreground)
-                })
+                .when(selected, |d| d.bg(theme.list_active))
                 .when(!selected, |d| d.hover(|s| s.bg(theme.list_hover)))
                 .child(
                     div()
@@ -70,12 +73,6 @@ impl AppView {
                 }))
         });
 
-        let logo = if cx.theme().is_dark() {
-            assets::LOGOMARK_OFFWHITE
-        } else {
-            assets::LOGOMARK_BLACK
-        };
-
         v_flex()
             .w(px(268.))
             .flex_none()
@@ -84,21 +81,7 @@ impl AppView {
             .text_color(cx.theme().sidebar_foreground)
             .border_r_1()
             .border_color(cx.theme().sidebar_border)
-            .child(
-                h_flex()
-                    .px_3()
-                    .pt_3()
-                    .pb_1()
-                    .gap_2()
-                    .items_center()
-                    .child(img(logo).w(px(LOGO_W)).h(px(LOGO_H)).flex_none())
-                    .child(
-                        div()
-                            .text_base()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child("Asset Slicer"),
-                    ),
-            )
+            .child(div().px_3().pt_3().pb_2().child(widgets::lockup(18., cx)))
             .child(
                 v_flex()
                     .p_3()
@@ -114,7 +97,6 @@ impl AppView {
                             .gap_1()
                             .child(
                                 Button::new("new-project")
-                                    .primary()
                                     .small()
                                     .label("New")
                                     .tooltip_with_action("New project", &actions::NewProject, None)
@@ -138,7 +120,7 @@ impl AppView {
                             )
                             .child(
                                 // Outline + danger: destructive, but never mistaken for
-                                // the filled brand-red primary buttons.
+                                // the filled primary buttons.
                                 Button::new("delete-project")
                                     .danger()
                                     .outline()
@@ -172,8 +154,23 @@ impl AppView {
                     .gap_1()
                     .children(items)
                     .when(self.projects.is_empty(), |d| {
-                        d.child(div().p_2().child(widgets::muted("No projects yet.", cx)))
+                        d.child(div().p_2().child(widgets::muted(
+                            format!("No projects yet. Press {NEW_KEY} or New to start one."),
+                            cx,
+                        )))
                     }),
+            )
+            .child(
+                h_flex().px_2().pb_2().child(
+                    Button::new("show-shortcuts")
+                        .small()
+                        .ghost()
+                        .label("Keyboard shortcuts")
+                        .tooltip_with_action("Keyboard shortcuts", &actions::ShowShortcuts, None)
+                        .on_click(
+                            cx.listener(|this, _, window, cx| this.show_shortcuts(window, cx)),
+                        ),
+                ),
             )
     }
 }

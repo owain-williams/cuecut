@@ -6,7 +6,10 @@ use crate::{
 use domain::{plan_slices, Decibels, MarkerSelection, Project, SliceJob};
 use std::{
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
 };
 
 #[derive(Debug, Clone, PartialEq)]
@@ -61,7 +64,12 @@ impl AssetResult {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProcessReport {
+    /// One entry per asset that was attempted, in asset order.
     pub results: Vec<AssetResult>,
+    /// The user stopped the run; assets after the last result were not attempted.
+    pub cancelled: bool,
+    /// Assets the run would have produced had it not been cancelled.
+    pub planned: usize,
 }
 
 impl ProcessReport {
@@ -123,6 +131,25 @@ impl ProcessProject {
         wav_path: &Path,
         progress: &mut dyn FnMut(ProcessProgress),
     ) -> Result<ProcessReport, ProcessError> {
+        self.execute_cancellable(
+            project,
+            markers,
+            wav_path,
+            progress,
+            &AtomicBool::new(false),
+        )
+    }
+
+    /// Like [`Self::execute`], but checks `cancel` before each asset. Files already
+    /// written stay on disk and are reported; the rest are not attempted.
+    pub fn execute_cancellable(
+        &self,
+        project: &Project,
+        markers: &MarkerSelection,
+        wav_path: &Path,
+        progress: &mut dyn FnMut(ProcessProgress),
+        cancel: &AtomicBool,
+    ) -> Result<ProcessReport, ProcessError> {
         let regions = markers.regions()?;
         let jobs = plan_slices(project, &regions)?;
 
@@ -145,7 +172,12 @@ impl ProcessProject {
 
         let total = jobs.len();
         let mut results = Vec::with_capacity(total);
+        let mut cancelled = false;
         for (index, job) in jobs.into_iter().enumerate() {
+            if cancel.load(Ordering::Relaxed) {
+                cancelled = true;
+                break;
+            }
             progress(ProcessProgress::Asset {
                 index,
                 total,
@@ -166,7 +198,11 @@ impl ProcessProject {
             });
         }
         progress(ProcessProgress::Done);
-        Ok(ProcessReport { results })
+        Ok(ProcessReport {
+            results,
+            cancelled,
+            planned: total,
+        })
     }
 
     fn process_one(
@@ -460,7 +496,7 @@ mod tests {
             panic!("{:?}", r.results[0]);
         };
         assert!(
-            reason.starts_with("written, but could not be read back"),
+            reason.starts_with("Written, but the file could not be read back"),
             "{reason}"
         );
         assert_eq!(disk.files.lock().unwrap().len(), 1);
@@ -493,5 +529,32 @@ mod tests {
         // Validation uses the probed duration, before any audio is decoded or written.
         assert!(disk.reads.lock().unwrap().is_empty());
         assert!(disk.files.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn cancel_stops_before_the_next_asset_and_keeps_written_results() {
+        let Setup {
+            uc,
+            project,
+            markers,
+            ..
+        } = setup(vec![0.0, 0.4, 0.5, 0.9], &["a", "b"]);
+        let cancel = AtomicBool::new(false);
+        let report = uc
+            .execute_cancellable(
+                &project,
+                &markers,
+                Path::new("w"),
+                &mut |e| {
+                    if let ProcessProgress::Asset { index: 0, .. } = e {
+                        cancel.store(true, Ordering::Relaxed);
+                    }
+                },
+                &cancel,
+            )
+            .unwrap();
+        assert!(report.cancelled);
+        assert_eq!(report.planned, 2);
+        assert_eq!(report.results.len(), 1);
     }
 }

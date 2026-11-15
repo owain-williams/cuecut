@@ -1,16 +1,19 @@
-//! Riot-branded theme on top of gpui-component's default light/dark themes.
+//! cuecut theme on top of gpui-component's default light/dark themes.
 //!
-//! Restrained: the stock neutral palette stays; the brand red (sampled from
-//! `assets/brand/001.1_RG_2021_LOGOMARK_RED.png`) becomes the primary/accent colour
-//! (primary buttons, selection, focus ring, progress bar). Danger is shifted to a
-//! darker vermilion (light) / coral (dark) so errors never read as primary actions.
+//! Clean neutral surfaces (the stock palette), so the brand colours read as meaning:
+//! the cuecut red-orange is the one action colour (primary buttons, selection, focus
+//! ring, progress bar), teal means on target, amber means a warning. Danger is a
+//! crimson on the other side of red from the primary, and danger buttons are always
+//! outlined, so a destructive control never looks like the main action.
 use gpui::{rgb, rgba, Hsla, Window};
 use gpui_component::{Theme, ThemeMode};
 
-/// Riot red, sampled from the RED logomark PNG.
-pub const RIOT_RED: u32 = 0xEB0029;
-/// Riot off-white, sampled from the OFFWHITE logomark PNG.
-pub const RIOT_OFFWHITE: u32 = 0xF1F5F1;
+/// Brand palette, from the cuecut brand sheet.
+pub const FLAME: u32 = 0xDB2A02;
+pub const INK: u32 = 0x120F0E;
+// The sheet's cream (#FBEBD0) appears only in the app icon. Its amber (#EE9525)
+// and teal (#20615B) are used directly where they pass AA, and deepened or lifted
+// where they don't (see `warning` and `success`).
 
 /// Colours that differ per mode. Plain `0xRRGGBB` so contrast can be unit tested.
 #[derive(Debug, Clone, Copy)]
@@ -23,8 +26,9 @@ pub struct Palette {
     pub danger_hover: u32,
     pub danger_active: u32,
     pub danger_foreground: u32,
+    /// Clipped / off-target text and icons (amber family).
     pub warning: u32,
-    /// "On target" text and icons on the results screen.
+    /// "On target" text and icons (teal family).
     pub success: u32,
     pub background: u32,
     pub foreground: u32,
@@ -33,39 +37,37 @@ pub struct Palette {
 }
 
 pub const LIGHT: Palette = Palette {
-    primary: RIOT_RED,
-    primary_hover: 0xD10025,
-    primary_active: 0xB80020,
-    // White, not off-white: off-white on Riot red is 4.2:1, white is 4.6:1 (AA).
+    primary: FLAME,
+    primary_hover: 0xC72602,
+    primary_active: 0xB82302,
     primary_foreground: 0xFFFFFF,
-    danger: 0xB42318,
-    danger_hover: 0x9A1D14,
-    danger_active: 0x801810,
+    danger: 0x9F1239,
+    danger_hover: 0x881337,
+    danger_active: 0x701A2E,
     danger_foreground: 0xFFFFFF,
-    // Dark amber, so the clipped-warning text stays readable on its pale row.
-    warning: 0x92400E,
-    success: 0x15803D,
+    warning: 0x9A5800,
+    success: 0x20615B,
     background: 0xFFFFFF,
-    foreground: 0x0A0A0A,
-    sidebar: RIOT_OFFWHITE,
-    muted_foreground: 0x5F5F5F,
+    foreground: INK,
+    sidebar: 0xF5F5F4,
+    muted_foreground: 0x5E5956,
 };
 
 pub const DARK: Palette = Palette {
-    primary: RIOT_RED,
-    primary_hover: 0xD10025,
-    primary_active: 0xB80020,
+    primary: FLAME,
+    primary_hover: 0xC72602,
+    primary_active: 0xB82302,
     primary_foreground: 0xFFFFFF,
-    danger: 0xFF7A59,
-    danger_hover: 0xFF8F73,
-    danger_active: 0xE8694A,
+    danger: 0xFB7185,
+    danger_hover: 0xFDA4AF,
+    danger_active: 0xF43F5E,
     danger_foreground: 0x1C0A05,
-    warning: 0xFBBF24,
-    success: 0x4ADE80,
-    background: 0x0A0A0A,
-    foreground: RIOT_OFFWHITE,
-    sidebar: 0x121212,
-    muted_foreground: 0xA3A3A3,
+    warning: 0xEE9525,
+    success: 0x5FB3A8,
+    background: 0x141212,
+    foreground: 0xF5F3F1,
+    sidebar: 0x0E0C0C,
+    muted_foreground: 0xA8A29E,
 };
 
 fn c(hex: u32) -> Hsla {
@@ -77,7 +79,7 @@ fn ca(hex: u32, alpha: f32) -> Hsla {
     rgba((hex << 8) | a).into()
 }
 
-/// Match the OS light/dark appearance and re-apply the brand colours.
+/// Match the OS light/dark appearance and re-apply the cuecut colours.
 pub fn sync(window: &mut Window, cx: &mut gpui::App) {
     Theme::sync_system_appearance(Some(window), cx);
     let theme = Theme::global_mut(cx);
@@ -97,8 +99,14 @@ pub fn sync(window: &mut Window, cx: &mut gpui::App) {
     theme.caret = c(p.foreground);
     theme.list_active = ca(p.primary, 0.12);
     theme.list_active_border = c(p.primary);
+    theme.table_active = ca(p.primary, 0.12);
+    theme.table_active_border = c(p.primary);
     theme.sidebar_primary = c(p.primary);
     theme.sidebar_primary_foreground = c(p.primary_foreground);
+    theme.link = c(p.primary);
+    theme.drag_border = c(p.primary);
+    theme.drop_target = ca(p.primary, 0.1);
+    theme.switch = c(p.primary);
 
     theme.danger = c(p.danger);
     theme.danger_hover = c(p.danger_hover);
@@ -110,6 +118,7 @@ pub fn sync(window: &mut Window, cx: &mut gpui::App) {
     theme.background = c(p.background);
     theme.foreground = c(p.foreground);
     theme.sidebar = c(p.sidebar);
+    theme.sidebar_foreground = c(p.foreground);
     theme.muted_foreground = c(p.muted_foreground);
     window.refresh();
 }
@@ -198,9 +207,20 @@ mod tests {
     }
 
     #[test]
-    fn danger_is_distinct_from_brand_red() {
-        // Different enough in lightness that a danger control never reads as primary.
+    fn danger_is_distinct_from_primary() {
+        // Both are reds, so keep them on opposite sides of red: the primary leans
+        // orange (green above blue), danger leans crimson (blue above green), and
+        // they differ in lightness too.
+        let channels = |hex: u32| ((hex >> 16) & 0xFF, (hex >> 8) & 0xFF, hex & 0xFF);
         for p in [LIGHT, DARK] {
+            let (r, g, b) = channels(p.primary);
+            assert!(
+                r > g && g > b,
+                "primary {:06x} is not orange-red",
+                p.primary
+            );
+            let (r, g, b) = channels(p.danger);
+            assert!(r > b && b > g, "danger {:06x} is not crimson", p.danger);
             assert!(
                 contrast_ratio(p.danger, p.primary) >= 1.4,
                 "{:06x}",

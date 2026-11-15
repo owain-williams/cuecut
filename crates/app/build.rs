@@ -24,11 +24,10 @@ mod windows {
         let mut res = winresource::WindowsResource::new();
         // FileVersion and ProductVersion come from CARGO_PKG_VERSION.
         res.set_icon(icon)
-            .set("ProductName", "Riot Asset Slicer")
-            .set("FileDescription", "Riot Asset Slicer")
-            .set("CompanyName", "Riot Games")
-            .set("OriginalFilename", "riot-asset-slicer.exe")
-            .set("InternalName", "riot-asset-slicer");
+            .set("ProductName", "cuecut")
+            .set("FileDescription", "cuecut")
+            .set("OriginalFilename", "cuecut.exe")
+            .set("InternalName", "cuecut");
         if let Err(err) = res.compile() {
             panic!("failed to embed Windows resources: {err}");
         }

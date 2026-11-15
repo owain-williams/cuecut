@@ -171,7 +171,7 @@ impl MarkerSelection {
 /// Strip the project prefix from a marker label, case-insensitively.
 ///
 /// The prefix matches with or without its trailing separator (`_ - . space`), and must
-/// end at a token boundary in the label (`VO_Ahri` does not match `VO_Ahrix_in`).
+/// end at a token boundary in the label (`VO_Guide` does not match `VO_Guidex_in`).
 /// Separators right after the prefix are dropped. An empty prefix returns the whole label;
 /// a label that does not start with the prefix returns `None`.
 pub fn strip_prefix<'a>(label: &'a str, prefix: &AssetPrefix) -> Option<&'a str> {

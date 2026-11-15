@@ -3,8 +3,11 @@
 //! Rows reorder by dragging the grip on the left. While a row is being dragged, a line
 //! shows where it will land. With focus in a row's field, ⌥↑ / ⌥↓ (Alt on other
 //! platforms) move that row from the keyboard.
-use super::ProjectEditor;
-use crate::views::widgets::{self, cell};
+use super::{AddAsset, ProjectEditor};
+use crate::{
+    assets,
+    views::widgets::{self, cell},
+};
 use domain::AssetId;
 use gpui::{div, prelude::*, px, App, Context, Hsla, SharedString, Window};
 use gpui_component::{
@@ -12,7 +15,7 @@ use gpui_component::{
     h_flex,
     input::Input,
     tooltip::Tooltip,
-    v_flex, ActiveTheme, Sizable,
+    v_flex, ActiveTheme, Icon, IconName, Sizable,
 };
 
 gpui::actions!(asset_table, [MoveAssetUp, MoveAssetDown]);
@@ -146,6 +149,7 @@ impl ProjectEditor {
             let remove = Button::new(("remove", i))
                 .xsmall()
                 .danger()
+                .outline()
                 .label("Remove")
                 .on_click(
                     cx.listener(move |this, _, window, cx| this.remove_asset(id, window, cx)),
@@ -223,10 +227,10 @@ impl ProjectEditor {
                 .children(line)
         });
 
-        widgets::section("Assets (in marker order)", cx)
+        widgets::section("Assets", cx)
             .child(widgets::muted(
-                "Asset 1 takes the first in/out marker pair, asset 2 the second, and so on. \
-                 Drag the handle to change the order.",
+                "In marker order: asset 1 takes the first In/Out pair, asset 2 the second, and so on. \
+                 Drag the handle to reorder.",
                 cx,
             ))
             .child(
@@ -241,17 +245,45 @@ impl ProjectEditor {
                     .child(widgets::header_row(&COLS, cx))
                     .children(rows)
                     .when(count == 0, |d| {
-                        d.child(div().p_2().child(widgets::muted("No assets yet.", cx)))
+                        d.child(div().p_2().child(widgets::muted(
+                            "No assets yet. Add them one at a time, paste a list, or create them from MIDI markers below.",
+                            cx,
+                        )))
                     }),
+            )
+            .children(
+                self.table_notice
+                    .clone()
+                    .map(|m| widgets::muted(m, cx)),
             )
             .children(self.table_error.clone().map(|e| widgets::error_text(e, cx)))
             .child(
-                h_flex().child(
-                    Button::new("add-asset")
-                        .small()
-                        .label("+ Add asset")
-                        .on_click(cx.listener(|this, _, window, cx| this.add_asset(window, cx))),
-                ),
+                h_flex()
+                    .gap_2()
+                    .child(
+                        Button::new("add-asset")
+                            .small()
+                            .icon(IconName::Plus)
+                            .label("Add asset")
+                            .tooltip_with_action("Add asset", &AddAsset, None)
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.add_asset(window, cx)),
+                            ),
+                    )
+                    .child(
+                        Button::new("paste-assets")
+                            .small()
+                            .ghost()
+                            .icon(Icon::default().path(assets::ICON_CLIPBOARD))
+                            .label("Paste list")
+                            .tooltip(
+                                "Add one asset per line from the clipboard. \
+                                 Add a tab or comma and a number to set its target LUFS.",
+                            )
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.paste_assets(window, cx)),
+                            ),
+                    ),
             )
     }
 }
