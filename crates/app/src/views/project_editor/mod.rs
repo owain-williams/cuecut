@@ -40,6 +40,7 @@ pub fn bind_keys(cx: &mut gpui::App) {
         CloseResults,
         Some(RESULTS_CONTEXT),
     )]);
+    asset_table::bind_keys(cx);
 }
 
 /// Default target for newly added assets.
@@ -79,6 +80,9 @@ pub struct ProjectEditor {
     prefix_error: Option<String>,
     rows: Vec<AssetRow>,
     table_error: Option<String>,
+    /// Row reorder in progress: the dragged asset and the insertion slot
+    /// (`0..=rows.len()`) under the cursor. Ignored once no drag is active.
+    reorder: Option<(AssetId, usize)>,
 
     midi_path: Option<PathBuf>,
     wav_path: Option<PathBuf>,
@@ -169,6 +173,7 @@ impl ProjectEditor {
             prefix_error: None,
             rows: Vec::new(),
             table_error: None,
+            reorder: None,
             midi_path: None,
             wav_path: None,
             pick_error: None,
