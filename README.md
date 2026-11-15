@@ -13,7 +13,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the crate layout (clean architecture 
    * **Asset prefix**: put in front of every output file name (optional), e.g. `VO_Ahri`
    * **Output folder**: where the sliced WAVs are written (**Choose…**)
    * An **ordered list of assets**: each has a name and a target loudness in LUFS
-     (-70 to 0, default -16).
+     (-70 to 0, default -14).
 2. Edit the asset table. Use ▲/▼ to reorder, **+ Add asset** to add, and **Remove** to delete.
    The order matters: asset 1 gets the first marker pair, asset 2 the second, and so on.
    Invalid values (empty or duplicate names, characters not allowed in file names,
@@ -32,7 +32,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the crate layout (clean architecture 
    asset it maps to, which is exactly what Process slices.
    If the project has no assets yet, **Create N assets from selected markers** adds one
    asset per checked pair, named from the labels with the prefix removed
-   (`<prefix>punch_1_in` + `<prefix>punch_1_out` gives `punch_1`, target -16 LUFS), and
+   (`<prefix>punch_1_in` + `<prefix>punch_1_out` gives `punch_1`, target -14 LUFS), and
    saves the project. If the project has assets but none match the labels, the same
    offer is available as a smaller link.
 4. Click **Process**. Processing runs in the background and shows progress. When it
