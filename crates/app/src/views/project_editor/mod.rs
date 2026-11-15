@@ -46,7 +46,7 @@ pub fn bind_keys(cx: &mut gpui::App) {
 }
 
 /// Default target for newly added assets.
-const DEFAULT_TARGET_LUFS: f64 = -16.0;
+const DEFAULT_TARGET_LUFS: f64 = -14.0;
 
 pub enum EditorEvent {
     Saved,
