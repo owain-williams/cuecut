@@ -1,9 +1,9 @@
 //! Process section: input file pickers, MIDI preview, run + progress, final report.
-use super::{PickTarget, ProjectEditor};
+use super::{results_screen::REVEAL_LABEL, PickTarget, ProjectEditor};
 use crate::state::{
     format,
     preview::{build_table, MarkerPreview},
-    process::{report_rows, report_summary, RunStatus},
+    process::{result_rows, ResultCounts, RunStatus},
 };
 use crate::{
     actions::ProcessProject,
@@ -27,26 +27,6 @@ const PREVIEW_COLS: [(&str, Option<f32>); 6] = [
     ("Marker label", None),
     ("→ Asset", None),
 ];
-
-const REPORT_COLS: [(&str, Option<f32>); 8] = [
-    ("Asset", None),
-    ("In", Some(90.)),
-    ("Out", Some(90.)),
-    ("Measured", Some(80.)),
-    ("Gain dB", Some(80.)),
-    ("Final", Some(70.)),
-    ("Target", Some(70.)),
-    ("Notes", None),
-];
-
-/// Label for the button that opens the output folder in the platform file manager.
-const REVEAL_LABEL: &str = if cfg!(target_os = "macos") {
-    "Show in Finder"
-} else if cfg!(target_os = "windows") {
-    "Show in Explorer"
-} else {
-    "Show in Files"
-};
 
 impl ProjectEditor {
     pub(super) fn render_process_panel(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -223,72 +203,31 @@ impl ProjectEditor {
                     .into_any_element()
             }
             RunStatus::Finished(report) => {
-                let warn_bg = cx.theme().warning.opacity(theme::WARNING_ROW_ALPHA);
-                let danger_bg = cx.theme().danger.opacity(theme::DANGER_ROW_ALPHA);
-                let rows = report_rows(report).into_iter().enumerate().map(|(i, r)| {
-                    let (note, bg): (AnyElement, _) = match (&r.failure, r.clipped) {
-                        (Some(reason), _) => (
-                            div()
-                                .text_color(cx.theme().danger)
-                                .child(format!("Failed: {reason}"))
-                                .into_any_element(),
-                            Some(danger_bg),
-                        ),
-                        (None, true) => (
-                            div()
-                                .text_color(cx.theme().warning)
-                                .child("⚠ Clipped (peak > 0 dBFS)")
-                                .into_any_element(),
-                            Some(warn_bg),
-                        ),
-                        (None, false) => (div().child("OK").into_any_element(), None),
-                    };
-                    widgets::table_row(
-                        i,
-                        vec![
-                            cell(r.asset, REPORT_COLS[0].1).into_any_element(),
-                            cell(r.in_s, REPORT_COLS[1].1).into_any_element(),
-                            cell(r.out_s, REPORT_COLS[2].1).into_any_element(),
-                            cell(r.measured, REPORT_COLS[3].1).into_any_element(),
-                            cell(r.gain, REPORT_COLS[4].1).into_any_element(),
-                            cell(r.final_lufs, REPORT_COLS[5].1).into_any_element(),
-                            cell(r.target, REPORT_COLS[6].1).into_any_element(),
-                            cell(note, REPORT_COLS[7].1).into_any_element(),
-                        ],
-                        bg,
-                        cx,
-                    )
-                });
-                v_flex()
-                    .gap_1()
+                let counts = ResultCounts::of(&result_rows(report));
+                h_flex()
+                    .gap_3()
+                    .items_center()
                     .child(
-                        h_flex()
-                            .gap_3()
-                            .items_center()
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .child(format!("Done: {}", report_summary(report))),
-                            )
-                            .child(
-                                Button::new("reveal-output")
-                                    .small()
-                                    .label(REVEAL_LABEL)
-                                    .tooltip(self.project.output_dir().display().to_string())
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        cx.reveal_path(this.project.output_dir())
-                                    })),
-                            ),
+                        div()
+                            .text_sm()
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(format!("Last run: {}", counts.summary())),
                     )
                     .child(
-                        v_flex()
-                            .rounded_md()
-                            .border_1()
-                            .border_color(cx.theme().border)
-                            .overflow_hidden()
-                            .child(widgets::header_row(&REPORT_COLS, cx))
-                            .children(rows),
+                        Button::new("open-results")
+                            .small()
+                            .label("View results")
+                            .on_click(cx.listener(|this, _, _, cx| this.open_results(cx))),
+                    )
+                    .child(
+                        Button::new("reveal-output")
+                            .small()
+                            .ghost()
+                            .label(REVEAL_LABEL)
+                            .tooltip(self.project.output_dir().display().to_string())
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                cx.reveal_path(this.project.output_dir())
+                            })),
                     )
                     .into_any_element()
             }

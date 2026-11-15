@@ -27,6 +27,8 @@ pub enum AssetOutcome {
         path: PathBuf,
         measured_lufs: f64,
         gain_db: f64,
+        /// Integrated loudness of the file as written, measured by reading it back from
+        /// disk (so integer quantisation and clamping are included).
         final_lufs: f64,
         /// Sample peak after gain; > 1.0 means integer output was clipped.
         peak: f32,
@@ -44,6 +46,18 @@ pub struct AssetResult {
     pub start_seconds: f64,
     pub end_seconds: f64,
     pub outcome: AssetOutcome,
+}
+
+impl AssetResult {
+    /// Measured minus target loudness in LU, for written files with a finite reading.
+    pub fn deviation_lu(&self) -> Option<f64> {
+        match self.outcome {
+            AssetOutcome::Written { final_lufs, .. } if final_lufs.is_finite() => {
+                Some(final_lufs - self.target_lufs)
+            }
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -175,11 +189,20 @@ impl ProcessProject {
         slice.apply_gain(gain.linear());
         let peak = slice.peak();
         let clipped = !slice.format.is_float() && peak > 1.0;
-        let final_lufs = self.meter.integrated_lufs(&slice)?;
         let path = project.output_dir().join(&job.file_name);
         self.writer
             .write(&path, &slice)
             .map_err(|e: PortError| ProcessError::Port(e))?;
+        drop(slice);
+        // Measure what actually landed on disk, not the in-memory buffer.
+        let final_lufs = self
+            .reader
+            .read(&path)
+            .and_then(|written| self.meter.integrated_lufs(&written))
+            .map_err(|e| ProcessError::Verify {
+                path: path.clone(),
+                source: e,
+            })?;
         Ok(AssetOutcome::Written {
             path,
             measured_lufs: measured,
@@ -211,30 +234,56 @@ mod tests {
                 .collect())
         }
     }
-    /// In-memory reader that records every `read_frames` range it is asked for.
-    struct FakeReader {
-        audio: AudioBuffer,
+    /// In-memory "disk": the source recording at `w`, plus every file written so far.
+    /// Records every `read_frames` range asked of the source.
+    #[derive(Default)]
+    struct FakeDisk {
+        source: Option<AudioBuffer>,
+        files: Mutex<Vec<(PathBuf, AudioBuffer)>>,
         reads: Mutex<Vec<(u64, u64)>>,
+        /// Store every written sample at half amplitude (-6.02 dB), so a measurement of
+        /// the file differs from one of the buffer handed to `write`.
+        lossy: bool,
     }
-    impl AudioReader for FakeReader {
-        fn probe(&self, _: &Path) -> Result<AudioInfo, PortError> {
+    impl FakeDisk {
+        fn file(&self, p: &Path) -> Result<AudioBuffer, PortError> {
+            if p == Path::new("w") {
+                return self.source.clone().ok_or(PortError::NotFound("w".into()));
+            }
+            self.files
+                .lock()
+                .unwrap()
+                .iter()
+                .rev()
+                .find(|(path, _)| path == p)
+                .map(|(_, b)| b.clone())
+                .ok_or_else(|| PortError::NotFound(p.display().to_string()))
+        }
+    }
+    impl AudioReader for FakeDisk {
+        fn probe(&self, p: &Path) -> Result<AudioInfo, PortError> {
+            let audio = self.file(p)?;
             Ok(AudioInfo {
-                sample_rate: self.audio.sample_rate,
-                channels: self.audio.channels,
-                format: self.audio.format,
-                frames: self.audio.frames(),
+                sample_rate: audio.sample_rate,
+                channels: audio.channels,
+                format: audio.format,
+                frames: audio.frames(),
             })
         }
-        fn read_frames(&self, _: &Path, start: u64, end: u64) -> Result<AudioBuffer, PortError> {
-            self.reads.lock().unwrap().push((start, end));
-            Ok(self.audio.slice_frames(start, end))
+        fn read_frames(&self, p: &Path, start: u64, end: u64) -> Result<AudioBuffer, PortError> {
+            if p == Path::new("w") {
+                self.reads.lock().unwrap().push((start, end));
+            }
+            Ok(self.file(p)?.slice_frames(start, end))
         }
     }
-    #[derive(Default)]
-    struct FakeWriter(Mutex<Vec<(PathBuf, AudioBuffer)>>);
-    impl AudioWriter for FakeWriter {
+    impl AudioWriter for FakeDisk {
         fn write(&self, p: &Path, b: &AudioBuffer) -> Result<(), PortError> {
-            self.0.lock().unwrap().push((p.to_path_buf(), b.clone()));
+            let mut b = b.clone();
+            if self.lossy {
+                b.samples.iter_mut().for_each(|s| *s *= 0.5);
+            }
+            self.files.lock().unwrap().push((p.to_path_buf(), b));
             Ok(())
         }
     }
@@ -253,8 +302,7 @@ mod tests {
 
     struct Setup {
         uc: ProcessProject,
-        writer: Arc<FakeWriter>,
-        reader: Arc<FakeReader>,
+        disk: Arc<FakeDisk>,
         project: Project,
     }
 
@@ -268,15 +316,14 @@ mod tests {
             format: SampleFormat::Int { bits: 16 },
             samples,
         };
-        let writer = Arc::new(FakeWriter::default());
-        let reader = Arc::new(FakeReader {
-            audio,
-            reads: Mutex::default(),
+        let disk = Arc::new(FakeDisk {
+            source: Some(audio),
+            ..Default::default()
         });
         let uc = ProcessProject::new(
             Arc::new(FakeMarkers(markers)),
-            reader.clone(),
-            writer.clone(),
+            disk.clone(),
+            disk.clone(),
             Arc::new(PeakMeter),
         );
         let mut p = Project::new(
@@ -290,8 +337,7 @@ mod tests {
         }
         Setup {
             uc,
-            writer,
-            reader,
+            disk,
             project: p,
         }
     }
@@ -300,15 +346,14 @@ mod tests {
     fn slices_and_normalises() {
         let Setup {
             uc,
-            writer,
-            reader,
+            disk,
             project: p,
         } = setup(vec![0.0, 0.5, 0.5, 1.0], &["a", "b"]);
         let mut events = vec![];
         let r = uc
             .execute(&p, Path::new("m"), Path::new("w"), &mut |e| events.push(e))
             .unwrap();
-        let written = writer.0.lock().unwrap();
+        let written = disk.files.lock().unwrap();
         assert_eq!(written.len(), 1, "silent second slice must not be written");
         assert_eq!(written[0].0, PathBuf::from("/out/VO_a.wav"));
         assert_eq!(written[0].1.frames(), 5);
@@ -328,29 +373,87 @@ mod tests {
         assert_eq!(events.last(), Some(&ProcessProgress::Done));
         assert_eq!(events[1], ProcessProgress::ReadingAudio);
         // Only each region is decoded, never the whole file.
-        assert_eq!(*reader.reads.lock().unwrap(), vec![(0, 5), (5, 10)]);
+        assert_eq!(*disk.reads.lock().unwrap(), vec![(0, 5), (5, 10)]);
+        assert_eq!(
+            r.results[0].deviation_lu().map(|d| d.abs() < 1e-4),
+            Some(true)
+        );
+        assert_eq!(r.results[1].deviation_lu(), None);
+    }
+
+    #[test]
+    fn final_loudness_is_measured_from_the_written_file() {
+        let Setup { uc, disk, project } = setup(vec![0.0, 0.5], &["a"]);
+        // Same use case, but a disk that loses 6 dB on write.
+        let lossy = Arc::new(FakeDisk {
+            source: disk.source.clone(),
+            lossy: true,
+            ..Default::default()
+        });
+        let uc = ProcessProject::new(uc.markers.clone(), lossy.clone(), lossy, uc.meter.clone());
+        let r = uc
+            .execute(&project, Path::new("m"), Path::new("w"), &mut |_| {})
+            .unwrap();
+        let AssetOutcome::Written { final_lufs, .. } = r.results[0].outcome else {
+            panic!("{:?}", r.results[0]);
+        };
+        let half = 20.0 * 0.5f64.log10();
+        assert!((final_lufs - (-6.0 + half)).abs() < 1e-4, "{final_lufs}");
+        assert!((r.results[0].deviation_lu().unwrap() - half).abs() < 1e-4);
+    }
+
+    #[test]
+    fn unreadable_output_is_reported_per_asset() {
+        struct WriteOnly(Arc<FakeDisk>);
+        impl AudioReader for WriteOnly {
+            fn probe(&self, p: &Path) -> Result<AudioInfo, PortError> {
+                self.0.probe(p)
+            }
+            fn read_frames(&self, p: &Path, s: u64, e: u64) -> Result<AudioBuffer, PortError> {
+                match p == Path::new("w") {
+                    true => self.0.read_frames(p, s, e),
+                    false => Err(PortError::Other("locked".into())),
+                }
+            }
+        }
+        let Setup { uc, disk, project } = setup(vec![0.0, 0.5], &["a"]);
+        let uc = ProcessProject::new(
+            uc.markers.clone(),
+            Arc::new(WriteOnly(disk.clone())),
+            disk.clone(),
+            uc.meter.clone(),
+        );
+        let r = uc
+            .execute(&project, Path::new("m"), Path::new("w"), &mut |_| {})
+            .unwrap();
+        let AssetOutcome::Failed { reason } = &r.results[0].outcome else {
+            panic!("{:?}", r.results[0]);
+        };
+        assert!(
+            reason.starts_with("written, but could not be read back"),
+            "{reason}"
+        );
+        assert_eq!(disk.files.lock().unwrap().len(), 1);
     }
 
     #[test]
     fn aborts_on_count_mismatch_before_writing() {
         let Setup {
             uc,
-            writer,
+            disk,
             project: p,
-            ..
         } = setup(vec![0.0, 0.5], &["a", "b"]);
         assert!(uc
             .execute(&p, Path::new("m"), Path::new("w"), &mut |_| {})
             .is_err());
-        assert!(writer.0.lock().unwrap().is_empty());
+        assert!(disk.files.lock().unwrap().is_empty());
     }
 
     #[test]
     fn aborts_when_region_past_end() {
         let Setup {
             uc,
-            writer,
-            reader,
+            disk,
             project: p,
         } = setup(vec![0.0, 0.5, 0.5, 2.0], &["a", "b"]);
         assert!(matches!(
@@ -358,7 +461,7 @@ mod tests {
             Err(ProcessError::RegionBeyondAudio { index: 1, .. })
         ));
         // Validation uses the probed duration, before any audio is decoded or written.
-        assert!(reader.reads.lock().unwrap().is_empty());
-        assert!(writer.0.lock().unwrap().is_empty());
+        assert!(disk.reads.lock().unwrap().is_empty());
+        assert!(disk.files.lock().unwrap().is_empty());
     }
 }

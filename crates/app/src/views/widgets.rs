@@ -55,6 +55,17 @@ pub fn muted(msg: impl Into<SharedString>, cx: &App) -> Div {
         .child(msg.into())
 }
 
+/// Tabular (fixed-width) digits, so columns of numbers line up.
+pub fn tabular(mut d: Div) -> Div {
+    d.text_style()
+        .get_or_insert_with(Default::default)
+        .font_features = Some(gpui::FontFeatures(std::sync::Arc::new(vec![(
+        "tnum".into(),
+        1,
+    )])));
+    d
+}
+
 /// Fixed-width table cell. `width = None` means flex to fill. Text that does not
 /// fit is cut with an ellipsis.
 pub fn cell(content: impl IntoElement, width: Option<f32>) -> Div {

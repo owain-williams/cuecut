@@ -6,6 +6,7 @@
 mod asset_table;
 mod form;
 mod process_panel;
+mod results_screen;
 
 use crate::{
     services::Services,
@@ -19,14 +20,27 @@ use crate::{
 use domain::{AssetId, AssetName, AssetPrefix, Lufs, Project, ProjectName};
 use futures::StreamExt;
 use gpui::{
-    div, prelude::*, Context, Entity, EventEmitter, PathPromptOptions, PromptLevel, Subscription,
-    Task, Window,
+    div, prelude::*, Context, Entity, EventEmitter, FocusHandle, PathPromptOptions, PromptLevel,
+    Subscription, Task, Window,
 };
 use gpui_component::{
     input::{InputEvent, InputState},
     v_flex,
 };
 use std::path::PathBuf;
+
+gpui::actions!(process_results, [CloseResults]);
+
+/// Key context of the results screen shown after processing.
+const RESULTS_CONTEXT: &str = "ProcessResults";
+
+pub fn bind_keys(cx: &mut gpui::App) {
+    cx.bind_keys([gpui::KeyBinding::new(
+        "escape",
+        CloseResults,
+        Some(RESULTS_CONTEXT),
+    )]);
+}
 
 /// Default target for newly added assets.
 const DEFAULT_TARGET_LUFS: f64 = -16.0;
@@ -75,6 +89,11 @@ pub struct ProjectEditor {
     preview: Option<MarkerPreview>,
     preview_loading: bool,
     run: RunStatus,
+    /// The results screen for a finished run is showing (instead of the editor).
+    results_open: bool,
+    /// Focus moves here when the results screen opens, so Esc closes it.
+    results_focus: FocusHandle,
+    focus_results: bool,
 
     _subs: Vec<Subscription>,
     _preview_task: Option<Task<()>>,
@@ -157,6 +176,9 @@ impl ProjectEditor {
             preview: None,
             preview_loading: false,
             run: RunStatus::Idle,
+            results_open: false,
+            results_focus: cx.focus_handle(),
+            focus_results: false,
             _subs: subs,
             _preview_task: None,
             _process_task: None,
@@ -477,6 +499,7 @@ impl ProjectEditor {
                 .map_err(|e| e.to_string())
         });
         self.run = RunStatus::Running(None);
+        self.results_open = false;
         self._process_task = Some(cx.spawn(async move |this, cx| {
             // The channel closes when `execute` returns and drops the sender.
             while let Some(p) = rx.next().await {
@@ -491,7 +514,10 @@ impl ProjectEditor {
             let result = job.await;
             this.update(cx, |this, cx| {
                 this.run = match result {
-                    Ok(report) => RunStatus::Finished(report),
+                    Ok(report) => {
+                        this.open_results(cx);
+                        RunStatus::Finished(report)
+                    }
                     Err(e) => RunStatus::Aborted(e),
                 };
                 cx.notify();
@@ -500,10 +526,28 @@ impl ProjectEditor {
         }));
         cx.notify();
     }
+
+    /// Show the results screen for the last finished run.
+    fn open_results(&mut self, cx: &mut Context<Self>) {
+        self.results_open = true;
+        self.focus_results = true;
+        cx.notify();
+    }
+
+    fn close_results(&mut self, cx: &mut Context<Self>) {
+        self.results_open = false;
+        cx.notify();
+    }
 }
 
 impl Render for ProjectEditor {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let (true, RunStatus::Finished(report)) = (self.results_open, &self.run) {
+            if std::mem::take(&mut self.focus_results) {
+                window.focus(&self.results_focus);
+            }
+            return self.render_results(report, cx);
+        }
         div()
             .id("project-editor")
             .size_full()
@@ -516,5 +560,6 @@ impl Render for ProjectEditor {
                     .child(self.render_asset_table(cx))
                     .child(self.render_process_panel(cx)),
             )
+            .into_any_element()
     }
 }

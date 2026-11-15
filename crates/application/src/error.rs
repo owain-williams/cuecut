@@ -29,6 +29,12 @@ pub enum ProcessError {
         end: f64,
         duration: f64,
     },
+    #[error("written, but could not be read back to measure its loudness: {source}")]
+    Verify {
+        path: std::path::PathBuf,
+        #[source]
+        source: PortError,
+    },
 }
 
 #[derive(Debug, Error)]

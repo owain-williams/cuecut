@@ -46,52 +46,82 @@ impl RunStatus {
     }
 }
 
-/// One rendered line of the report table; every cell is display-ready.
+/// A written file within this many LU of its target counts as on target.
+pub const ON_TARGET_TOLERANCE_LU: f64 = 0.5;
+
+/// How one asset came out, in order of severity for display.
 #[derive(Debug, Clone, PartialEq)]
-pub struct ReportRow {
-    pub asset: String,
-    pub in_s: String,
-    pub out_s: String,
-    pub target: String,
-    pub measured: String,
-    pub gain: String,
-    pub final_lufs: String,
-    pub clipped: bool,
-    pub failure: Option<String>,
+pub enum ResultStatus {
+    OnTarget,
+    /// Written, but the file measures further than the tolerance from its target.
+    OffTarget,
+    /// Written, but integer output clipped (peak > 0 dBFS after gain).
+    Clipped,
+    Failed(String),
 }
 
-pub fn report_rows(report: &ProcessReport) -> Vec<ReportRow> {
+/// One line of the results screen; every text cell is display-ready.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ResultRow {
+    /// Output file name, or the asset name when nothing was written.
+    pub file: String,
+    pub length: String,
+    /// Loudness of the slice before gain.
+    pub source: String,
+    pub gain: String,
+    /// Loudness measured from the written file.
+    pub measured: String,
+    pub target: String,
+    /// Measured minus target, in LU.
+    pub deviation: Option<f64>,
+    pub status: ResultStatus,
+}
+
+pub fn result_rows(report: &ProcessReport) -> Vec<ResultRow> {
     report
         .results
         .iter()
         .map(|r| {
-            let base = ReportRow {
-                asset: r.asset_name.clone(),
-                in_s: format::seconds(r.start_seconds),
-                out_s: format::seconds(r.end_seconds),
-                target: format::lufs(r.target_lufs),
-                measured: "—".into(),
+            let base = ResultRow {
+                file: r.asset_name.clone(),
+                length: format::seconds(r.end_seconds - r.start_seconds),
+                source: "—".into(),
                 gain: "—".into(),
-                final_lufs: "—".into(),
-                clipped: false,
-                failure: None,
+                measured: "—".into(),
+                target: format::lufs(r.target_lufs),
+                deviation: r.deviation_lu(),
+                status: ResultStatus::OnTarget,
             };
             match &r.outcome {
                 AssetOutcome::Written {
+                    path,
                     measured_lufs,
                     gain_db,
                     final_lufs,
                     clipped,
                     ..
-                } => ReportRow {
-                    measured: format::lufs(*measured_lufs),
-                    gain: format::db(*gain_db),
-                    final_lufs: format::lufs(*final_lufs),
-                    clipped: *clipped,
-                    ..base
-                },
-                AssetOutcome::Failed { reason } => ReportRow {
-                    failure: Some(reason.clone()),
+                } => {
+                    let off = base
+                        .deviation
+                        .is_none_or(|d| d.abs() > ON_TARGET_TOLERANCE_LU);
+                    ResultRow {
+                        file: path
+                            .file_name()
+                            .map(|f| f.to_string_lossy().into_owned())
+                            .unwrap_or(base.file.clone()),
+                        source: format::lufs(*measured_lufs),
+                        gain: format::db(*gain_db),
+                        measured: format::lufs(*final_lufs),
+                        status: match (clipped, off) {
+                            (true, _) => ResultStatus::Clipped,
+                            (false, true) => ResultStatus::OffTarget,
+                            (false, false) => ResultStatus::OnTarget,
+                        },
+                        ..base
+                    }
+                }
+                AssetOutcome::Failed { reason } => ResultRow {
+                    status: ResultStatus::Failed(reason.clone()),
                     ..base
                 },
             }
@@ -99,19 +129,74 @@ pub fn report_rows(report: &ProcessReport) -> Vec<ReportRow> {
         .collect()
 }
 
-pub fn report_summary(report: &ProcessReport) -> String {
-    let failed = report.failed();
-    let clipped = report
-        .results
-        .iter()
-        .filter(|r| matches!(r.outcome, AssetOutcome::Written { clipped: true, .. }))
-        .count();
-    let written = report.results.len() - failed;
-    let mut s = format!("{written} written, {failed} failed");
-    if clipped > 0 {
-        s.push_str(&format!(", {clipped} clipped"));
+/// Counts behind the results headline.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct ResultCounts {
+    pub total: usize,
+    pub on_target: usize,
+    pub off_target: usize,
+    pub clipped: usize,
+    pub failed: usize,
+}
+
+impl ResultCounts {
+    pub fn of(rows: &[ResultRow]) -> Self {
+        rows.iter().fold(
+            Self {
+                total: rows.len(),
+                ..Self::default()
+            },
+            |mut c, r| {
+                match r.status {
+                    ResultStatus::OnTarget => c.on_target += 1,
+                    ResultStatus::OffTarget => c.off_target += 1,
+                    ResultStatus::Clipped => c.clipped += 1,
+                    ResultStatus::Failed(_) => c.failed += 1,
+                }
+                c
+            },
+        )
     }
-    s
+
+    pub fn written(&self) -> usize {
+        self.total - self.failed
+    }
+
+    /// "12 files written", "11 of 12 files written", "No files written".
+    pub fn headline(&self) -> String {
+        let plural = |n: usize| if n == 1 { "file" } else { "files" };
+        match (self.written(), self.failed) {
+            (0, _) => "No files written".into(),
+            (w, 0) => format!("{w} {} written", plural(w)),
+            (w, _) => format!("{w} of {} {} written", self.total, plural(self.total)),
+        }
+    }
+
+    /// One line for the editor once the results screen is closed.
+    pub fn summary(&self) -> String {
+        let mut parts = vec![format!("{} written", self.written())];
+        if self.on_target == self.total {
+            parts.push("all on target".into());
+        } else {
+            for (n, label) in [
+                (self.off_target, "off target"),
+                (self.clipped, "clipped"),
+                (self.failed, "failed"),
+            ] {
+                if n > 0 {
+                    parts.push(format!("{n} {label}"));
+                }
+            }
+        }
+        parts.join(" · ")
+    }
+}
+
+/// `+0.1 LU`. Deviation is shown to one decimal like every other loudness figure.
+pub fn deviation(lu: f64) -> String {
+    // Avoid "-0.0" for tiny negative deviations.
+    let v = (lu * 10.0).round() / 10.0;
+    format!("{:+.1} LU", if v == 0.0 { 0.0 } else { v })
 }
 
 #[cfg(test)]
@@ -151,13 +236,50 @@ mod tests {
     }
 
     #[test]
-    fn rows_and_summary() {
-        let rows = report_rows(&report());
+    fn rows_counts_and_copy() {
+        let rows = result_rows(&report());
+        assert_eq!(rows[0].file, "a.wav");
         assert_eq!(rows[0].gain, "+4.00");
-        assert!(rows[0].clipped);
-        assert_eq!(rows[1].failure.as_deref(), Some("silent"));
+        assert_eq!(rows[0].status, ResultStatus::Clipped);
+        assert_eq!(rows[1].file, "b");
+        assert_eq!(rows[1].status, ResultStatus::Failed("silent".into()));
         assert_eq!(rows[1].measured, "—");
-        assert_eq!(report_summary(&report()), "1 written, 1 failed, 1 clipped");
+        assert_eq!(rows[1].deviation, None);
+        let c = ResultCounts::of(&rows);
+        assert_eq!(c.headline(), "1 of 2 files written");
+        assert_eq!(c.summary(), "1 written · 1 clipped · 1 failed");
+    }
+
+    #[test]
+    fn off_target_uses_tolerance() {
+        let mut r = report();
+        r.results.truncate(1);
+        let AssetOutcome::Written {
+            clipped,
+            final_lufs,
+            ..
+        } = &mut r.results[0].outcome
+        else {
+            unreachable!()
+        };
+        *clipped = false;
+        *final_lufs = -16.4;
+        assert_eq!(result_rows(&r)[0].status, ResultStatus::OnTarget);
+        let AssetOutcome::Written { final_lufs, .. } = &mut r.results[0].outcome else {
+            unreachable!()
+        };
+        *final_lufs = -16.6;
+        let rows = result_rows(&r);
+        assert_eq!(rows[0].status, ResultStatus::OffTarget);
+        assert_eq!(ResultCounts::of(&rows).headline(), "1 file written");
+    }
+
+    #[test]
+    fn deviation_text() {
+        assert_eq!(deviation(0.04), "+0.0 LU");
+        assert_eq!(deviation(-0.04), "+0.0 LU");
+        assert_eq!(deviation(-0.76), "-0.8 LU");
+        assert_eq!(deviation(1.25), "+1.3 LU");
     }
 
     #[test]

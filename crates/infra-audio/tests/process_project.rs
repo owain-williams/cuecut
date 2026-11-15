@@ -113,7 +113,13 @@ fn slices_are_written_at_target_loudness() {
     let reader = WavReader::new();
     let meter = Ebur128Meter::new();
     for ((name, target), result) in targets.iter().zip(&report.results) {
-        let AssetOutcome::Written { path, clipped, .. } = &result.outcome else {
+        let AssetOutcome::Written {
+            path,
+            clipped,
+            final_lufs,
+            ..
+        } = &result.outcome
+        else {
             panic!("{result:?}")
         };
         assert!(!clipped);
@@ -128,5 +134,7 @@ fn slices_are_written_at_target_loudness() {
         assert_eq!(written.frames(), end - start, "{name}: slice length");
         let lufs = meter.integrated_lufs(&written).unwrap();
         assert!((lufs - target).abs() < 0.1, "{name}: {lufs} vs {target}");
+        // The reported loudness is the file's own, not the pre-write buffer's.
+        assert_eq!(*final_lufs, lufs, "{name}: reported vs file");
     }
 }

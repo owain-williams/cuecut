@@ -24,6 +24,8 @@ pub struct Palette {
     pub danger_active: u32,
     pub danger_foreground: u32,
     pub warning: u32,
+    /// "On target" text and icons on the results screen.
+    pub success: u32,
     pub background: u32,
     pub foreground: u32,
     pub sidebar: u32,
@@ -42,6 +44,7 @@ pub const LIGHT: Palette = Palette {
     danger_foreground: 0xFFFFFF,
     // Dark amber, so the clipped-warning text stays readable on its pale row.
     warning: 0x92400E,
+    success: 0x15803D,
     background: 0xFFFFFF,
     foreground: 0x0A0A0A,
     sidebar: RIOT_OFFWHITE,
@@ -58,6 +61,7 @@ pub const DARK: Palette = Palette {
     danger_active: 0xE8694A,
     danger_foreground: 0x1C0A05,
     warning: 0xFBBF24,
+    success: 0x4ADE80,
     background: 0x0A0A0A,
     foreground: RIOT_OFFWHITE,
     sidebar: 0x121212,
@@ -101,6 +105,7 @@ pub fn sync(window: &mut Window, cx: &mut gpui::App) {
     theme.danger_active = c(p.danger_active);
     theme.danger_foreground = c(p.danger_foreground);
     theme.warning = c(p.warning);
+    theme.success = c(p.success);
 
     theme.background = c(p.background);
     theme.foreground = c(p.foreground);
@@ -186,6 +191,9 @@ mod tests {
             assert!(contrast_ratio(p.foreground, p.background) >= AA);
             assert!(contrast_ratio(p.muted_foreground, p.background) >= AA);
             assert!(contrast_ratio(p.muted_foreground, p.sidebar) >= AA);
+            assert!(contrast_ratio(p.success, p.background) >= AA);
+            assert!(contrast_ratio(p.warning, p.background) >= AA);
+            assert!(contrast_ratio(p.danger, p.background) >= AA);
         }
     }
 

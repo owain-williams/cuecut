@@ -11,4 +11,5 @@ pub use app_view::AppView;
 /// Key bindings owned by the views (context-scoped, e.g. project list navigation).
 pub fn bind_keys(cx: &mut gpui::App) {
     app_view::bind_keys(cx);
+    project_editor::bind_keys(cx);
 }

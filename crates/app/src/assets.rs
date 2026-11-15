@@ -5,7 +5,15 @@ use std::borrow::Cow;
 pub const LOGOMARK_OFFWHITE: &str = "brand/logomark-offwhite.png";
 pub const LOGOMARK_BLACK: &str = "brand/logomark-black.png";
 
-const FILES: [(&str, &[u8]); 2] = [
+/// Lucide icons (ISC licence) used by the results screen. Paths match
+/// `gpui_component::IconName` where one exists.
+pub const ICON_ON_TARGET: &str = "icons/circle-check.svg";
+pub const ICON_OFF_TARGET: &str = "icons/circle-alert.svg";
+pub const ICON_CLIPPED: &str = "icons/triangle-alert.svg";
+pub const ICON_FAILED: &str = "icons/circle-x.svg";
+pub const ICON_FOLDER_OPEN: &str = "icons/folder-open.svg";
+
+const FILES: [(&str, &[u8]); 7] = [
     (
         LOGOMARK_OFFWHITE,
         include_bytes!("../../../assets/brand/001.1_RG_2021_LOGOMARK_OFFWHITE.png"),
@@ -13,6 +21,26 @@ const FILES: [(&str, &[u8]); 2] = [
     (
         LOGOMARK_BLACK,
         include_bytes!("../../../assets/brand/001.1_RG_2021_LOGOMARK_BLACK.png"),
+    ),
+    (
+        ICON_ON_TARGET,
+        include_bytes!("../../../assets/icons/ui/circle-check.svg"),
+    ),
+    (
+        ICON_OFF_TARGET,
+        include_bytes!("../../../assets/icons/ui/circle-alert.svg"),
+    ),
+    (
+        ICON_CLIPPED,
+        include_bytes!("../../../assets/icons/ui/triangle-alert.svg"),
+    ),
+    (
+        ICON_FAILED,
+        include_bytes!("../../../assets/icons/ui/circle-x.svg"),
+    ),
+    (
+        ICON_FOLDER_OPEN,
+        include_bytes!("../../../assets/icons/ui/folder-open.svg"),
     ),
 ];
 
@@ -47,5 +75,10 @@ mod tests {
         }
         assert!(Assets.load("missing.png").unwrap().is_none());
         assert_eq!(Assets.list("brand/").unwrap().len(), 2);
+        for icon in Assets.list("icons/").unwrap() {
+            let bytes = Assets.load(&icon).unwrap().unwrap();
+            assert!(bytes.starts_with(b"<svg"), "{icon}");
+        }
+        assert_eq!(Assets.list("icons/").unwrap().len(), 5);
     }
 }

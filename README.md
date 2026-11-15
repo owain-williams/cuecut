@@ -22,8 +22,11 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the crate layout (clean architecture 
    a preview shows every detected region next to the asset it maps to. It highlights a
    region count that differs from the asset count, and any marker errors.
 4. Click **Process**. Processing runs in the background and shows progress. When it
-   finishes, a report table lists for each asset: in/out time, measured LUFS, applied gain,
-   final LUFS, a warning if the audio clipped, and the reason for any failure.
+   finishes, a results screen lists every file with its loudness, measured by reading the
+   written file back from disk. It also shows the source loudness, applied gain, target, how far
+   the file is from its target, and a status: on target (within ±0.5 LU), off target, clipped,
+   or failed (with the reason). Press **Done** or Esc to go back to the project. **View
+   results** in the Process section opens the screen again.
 
 **Duplicate** copies the selected project's saved state (with new IDs) as "<name> copy".
 **Delete** removes the project file after you confirm.
