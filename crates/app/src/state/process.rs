@@ -172,3 +172,62 @@ mod tests {
         assert!(RunStatus::Idle.progress_text().is_none());
     }
 }
+
+/// Most file names listed in the overwrite warning before "and N more".
+pub const OVERWRITE_LIST_MAX: usize = 5;
+
+/// Title and detail for the "files will be replaced" confirmation.
+pub fn overwrite_warning(
+    existing: &[std::path::PathBuf],
+    folder: &std::path::Path,
+) -> (String, String) {
+    let n = existing.len();
+    let title = format!(
+        "{n} file{} already exist{} in \"{}\" and will be replaced",
+        if n == 1 { "" } else { "s" },
+        if n == 1 { "s" } else { "" },
+        folder.display()
+    );
+    let mut lines: Vec<String> = existing
+        .iter()
+        .take(OVERWRITE_LIST_MAX)
+        .map(|p| {
+            p.file_name()
+                .map(|f| f.to_string_lossy().into_owned())
+                .unwrap_or_else(|| p.display().to_string())
+        })
+        .map(|name| format!("• {name}"))
+        .collect();
+    if n > OVERWRITE_LIST_MAX {
+        lines.push(format!("…and {} more", n - OVERWRITE_LIST_MAX));
+    }
+    (title, lines.join("\n"))
+}
+
+#[cfg(test)]
+mod overwrite_tests {
+    use super::*;
+    use std::path::{Path, PathBuf};
+
+    #[test]
+    fn lists_up_to_five_names() {
+        let files: Vec<PathBuf> = (1..=7)
+            .map(|i| PathBuf::from(format!("/o/a{i}.wav")))
+            .collect();
+        let (title, detail) = overwrite_warning(&files, Path::new("/o"));
+        assert_eq!(
+            title,
+            "7 files already exist in \"/o\" and will be replaced"
+        );
+        assert_eq!(detail.lines().count(), 6);
+        assert!(detail.starts_with("• a1.wav"));
+        assert!(detail.ends_with("…and 2 more"));
+
+        let (title, detail) = overwrite_warning(&files[..1], Path::new("/o"));
+        assert_eq!(
+            title,
+            "1 file already exists in \"/o\" and will be replaced"
+        );
+        assert_eq!(detail, "• a1.wav");
+    }
+}

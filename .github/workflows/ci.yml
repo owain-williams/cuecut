@@ -16,11 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: macos-latest
-            binary: riot-asset-slicer
-          - os: windows-latest
-            binary: riot-asset-slicer.exe
+        os: [macos-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
 
@@ -42,9 +38,33 @@ jobs:
       - name: Build release
         run: cargo build --release -p app
 
-      - name: Upload binary
+      # Windows: build.rs embeds assets/icons/app.ico and version info in the exe.
+      - name: Check exe icon resource
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          $icon = [System.Drawing.Icon]::ExtractAssociatedIcon("target/release/riot-asset-slicer.exe")
+          if (-not $icon) { throw "no icon embedded in riot-asset-slicer.exe" }
+          (Get-Item target/release/riot-asset-slicer.exe).VersionInfo | Format-List ProductName, FileDescription, FileVersion
+
+      - name: Upload Windows exe
+        if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
         with:
-          name: riot-asset-slicer-${{ runner.os }}
-          path: target/release/${{ matrix.binary }}
+          name: riot-asset-slicer-windows
+          path: target/release/riot-asset-slicer.exe
+          if-no-files-found: error
+
+      # macOS: assemble "Riot Asset Slicer.app" (unsigned) and zip it with ditto.
+      - name: Bundle macOS app
+        if: runner.os == 'macOS'
+        run: scripts/bundle-macos.sh --zip
+
+      - name: Upload macOS app
+        if: runner.os == 'macOS'
+        uses: actions/upload-artifact@v4
+        with:
+          name: riot-asset-slicer-macos
+          path: target/release/bundle/osx/*.zip
           if-no-files-found: error

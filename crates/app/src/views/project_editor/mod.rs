@@ -9,12 +9,18 @@ mod process_panel;
 
 use crate::{
     services::Services,
-    state::{format, preview::MarkerPreview, process::RunStatus},
+    state::{
+        format, paths,
+        preview::MarkerPreview,
+        process::{overwrite_warning, RunStatus},
+    },
+    views::prompts::{self, Choice},
 };
 use domain::{AssetId, AssetName, AssetPrefix, Lufs, Project, ProjectName};
 use futures::StreamExt;
 use gpui::{
-    div, prelude::*, Context, Entity, EventEmitter, PathPromptOptions, Subscription, Task, Window,
+    div, prelude::*, Context, Entity, EventEmitter, PathPromptOptions, PromptLevel, Subscription,
+    Task, Window,
 };
 use gpui_component::{
     input::{InputEvent, InputState},
@@ -62,6 +68,10 @@ pub struct ProjectEditor {
 
     midi_path: Option<PathBuf>,
     wav_path: Option<PathBuf>,
+    /// Inline error for a picked file with the wrong extension.
+    pick_error: Option<(PickTarget, String)>,
+    /// The overwrite confirmation is showing.
+    confirming_overwrite: bool,
     preview: Option<MarkerPreview>,
     preview_loading: bool,
     run: RunStatus,
@@ -142,6 +152,8 @@ impl ProjectEditor {
             table_error: None,
             midi_path: None,
             wav_path: None,
+            pick_error: None,
+            confirming_overwrite: false,
             preview: None,
             preview_loading: false,
             run: RunStatus::Idle,
@@ -151,6 +163,15 @@ impl ProjectEditor {
         };
         this.sync_rows(window, cx);
         this
+    }
+
+    /// Edits not yet saved to the project file.
+    pub fn is_dirty(&self) -> bool {
+        self.dirty
+    }
+
+    pub fn project_name(&self) -> String {
+        self.project.name().as_str().to_string()
     }
 
     fn mark_dirty(&mut self) {
@@ -291,20 +312,28 @@ impl ProjectEditor {
 
     // ---- save -------------------------------------------------------------------
 
-    fn save(&mut self, cx: &mut Context<Self>) {
-        if self.has_errors() {
+    /// Save the project. Returns whether it was saved; on failure the reason is
+    /// shown next to the Save button.
+    pub fn save(&mut self, cx: &mut Context<Self>) -> bool {
+        let saved = if self.has_errors() {
             self.status = Some(Err("Fix the highlighted fields before saving.".into()));
+            false
         } else {
             match self.services.projects.save(&self.project) {
                 Ok(()) => {
                     self.dirty = false;
                     self.status = Some(Ok("Saved.".into()));
                     cx.emit(EditorEvent::Saved);
+                    true
                 }
-                Err(e) => self.status = Some(Err(format!("Save failed: {e}"))),
+                Err(e) => {
+                    self.status = Some(Err(format!("Save failed: {e}")));
+                    false
+                }
             }
-        }
+        };
         cx.notify();
+        saved
     }
 
     // ---- file pickers -------------------------------------------------------------
@@ -329,6 +358,23 @@ impl ProjectEditor {
                 return;
             };
             this.update(cx, |this, cx| {
+                // The native dialogs have no type filter in GPUI; check afterwards.
+                let wrong_type = match target {
+                    PickTarget::OutputDir => None,
+                    PickTarget::Midi => (!paths::has_extension(&path, &paths::MIDI_EXTENSIONS))
+                        .then_some("Choose a MIDI file (.mid or .midi)."),
+                    PickTarget::Wav => (!paths::has_extension(&path, &paths::WAV_EXTENSIONS))
+                        .then_some("Choose a WAV file (.wav or .wave)."),
+                };
+                if let Some(msg) = wrong_type {
+                    let name = paths::PathDisplay::new(&path).name;
+                    this.pick_error = Some((target, format!("\"{name}\" is not supported. {msg}")));
+                    cx.notify();
+                    return;
+                }
+                if this.pick_error.as_ref().is_some_and(|(t, _)| *t == target) {
+                    this.pick_error = None;
+                }
                 match target {
                     PickTarget::OutputDir => {
                         this.project.set_output_dir(path);
@@ -374,10 +420,46 @@ impl ProjectEditor {
         self.midi_path.is_some()
             && self.wav_path.is_some()
             && !self.run.is_running()
+            && !self.confirming_overwrite
             && !self.has_errors()
     }
 
-    fn process(&mut self, cx: &mut Context<Self>) {
+    /// Process, after confirming that existing output files may be replaced.
+    pub fn process(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.can_process() {
+            return;
+        }
+        let existing = self.services.process.existing_outputs(&self.project);
+        if existing.is_empty() {
+            self.start_process(cx);
+            return;
+        }
+        let (title, detail) = overwrite_warning(&existing, self.project.output_dir());
+        self.confirming_overwrite = true;
+        let answer = prompts::ask(
+            window,
+            cx,
+            PromptLevel::Warning,
+            &title,
+            Some(&detail),
+            &["Replace"],
+        );
+        cx.spawn(async move |this, cx| {
+            let choice = answer.await;
+            this.update(cx, |this, cx| {
+                this.confirming_overwrite = false;
+                if choice == Choice::Other(0) {
+                    this.start_process(cx);
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn start_process(&mut self, cx: &mut Context<Self>) {
         let (Some(midi), Some(wav)) = (self.midi_path.clone(), self.wav_path.clone()) else {
             return;
         };

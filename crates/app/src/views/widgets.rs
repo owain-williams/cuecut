@@ -1,6 +1,10 @@
 //! Small shared building blocks.
-use gpui::{div, prelude::*, px, AnyElement, App, Div, FontWeight, SharedString};
-use gpui_component::{h_flex, v_flex, ActiveTheme};
+use crate::state::paths::PathDisplay;
+use gpui::{
+    div, prelude::*, px, AnyElement, App, Div, ElementId, FontWeight, SharedString, Stateful,
+};
+use gpui_component::{h_flex, tooltip::Tooltip, v_flex, ActiveTheme};
+use std::path::Path;
 
 /// Titled card-like section.
 pub fn section(title: impl Into<SharedString>, cx: &App) -> Div {
@@ -51,9 +55,10 @@ pub fn muted(msg: impl Into<SharedString>, cx: &App) -> Div {
         .child(msg.into())
 }
 
-/// Fixed-width table cell. `width = None` means flex to fill.
+/// Fixed-width table cell. `width = None` means flex to fill. Text that does not
+/// fit is cut with an ellipsis.
 pub fn cell(content: impl IntoElement, width: Option<f32>) -> Div {
-    let c = div().px_1().overflow_hidden().child(content);
+    let c = div().px_1().min_w_0().truncate().child(content);
     match width {
         Some(w) => c.w(px(w)).flex_none(),
         None => c.flex_1().min_w(px(80.)),
@@ -91,4 +96,38 @@ pub fn table_row(
         .border_b_1()
         .border_color(cx.theme().table_row_border)
         .children(cells)
+}
+
+/// A file or folder: its name prominent, the parent folder muted and shortened from
+/// the start, the full path in a hover tooltip. `None` shows `empty` muted.
+pub fn path_label(
+    id: impl Into<ElementId>,
+    path: Option<&Path>,
+    empty: &'static str,
+    cx: &App,
+) -> Stateful<Div> {
+    let row = h_flex().id(id).min_w_0().gap_2().items_baseline().text_sm();
+    let Some(path) = path.filter(|p| !p.as_os_str().is_empty()) else {
+        return row.child(div().text_color(cx.theme().muted_foreground).child(empty));
+    };
+    let d = PathDisplay::new(path);
+    let full = SharedString::from(d.full);
+    row.child(
+        div()
+            .flex_shrink_0()
+            .max_w(gpui::relative(0.6))
+            .font_weight(FontWeight::MEDIUM)
+            .truncate()
+            .child(d.name),
+    )
+    .child(
+        div()
+            .flex_1()
+            .min_w_0()
+            .text_xs()
+            .text_color(cx.theme().muted_foreground)
+            .truncate()
+            .child(d.parent),
+    )
+    .tooltip(move |window, cx| Tooltip::new(full.clone()).build(window, cx))
 }

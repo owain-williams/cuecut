@@ -90,5 +90,50 @@ cargo run -p app                    # run the app in debug
 * Use the default `x86_64-pc-windows-msvc` Rust target.
 * Release builds use the Windows GUI subsystem, so no console window opens.
 
+## Packaging and app icon
+
+The icons live in `assets/icons/` and are generated from the Riot square logomark
+(`assets/brand/001.4_RG_2021_LOGOMARK_SQ_RED_OFFWHITE.png`):
+
+| File | Used for |
+| --- | --- |
+| `AppIcon.icns` | macOS app bundle. Rounded-square tile on the Big Sur+ icon grid, 16–1024 px incl. @2x. |
+| `app.ico` | Windows exe. 16, 24, 32, 48, 64, 128 and 256 px. |
+| `app-1024.png` | 1024 px macOS master, for docs. |
+
+To regenerate them after changing the source artwork, run on a Mac:
+
+```sh
+scripts/make-icons.sh   # needs only the Xcode CLT (sips, iconutil, swift) and python3
+```
+
+### macOS app bundle
+
+```sh
+scripts/bundle-macos.sh         # target/release/bundle/osx/Riot Asset Slicer.app
+scripts/bundle-macos.sh --zip   # also writes Riot-Asset-Slicer-<version>-macos.zip (ditto)
+```
+
+The script builds `--release` and assembles the `.app` by hand: bundle ID
+`com.riot.assetslicer`, version from `Cargo.toml`, `AppIcon.icns`,
+`NSHighResolutionCapable`, minimum macOS 11.0.
+
+The bundle is **not code signed or notarized** yet. The script has a marked placeholder
+step for `codesign` and `notarytool` once a Developer ID is available. Until then, open a
+downloaded copy with right-click → Open, or clear the quarantine flag:
+`xattr -dr com.apple.quarantine "Riot Asset Slicer.app"`.
+
+### Windows exe
+
+`crates/app/build.rs` uses the [`winresource`](https://crates.io/crates/winresource) crate
+to embed `app.ico` and version info (product name, description, version from
+`Cargo.toml`) into `riot-asset-slicer.exe`. It needs nothing extra beyond the MSVC
+toolchain above. On other platforms `build.rs` does nothing.
+
+### CI
+
 CI (`.github/workflows/ci.yml`) runs fmt, clippy, tests and a release build on macOS and
-Windows. It uploads the binaries as artifacts.
+Windows. It uploads these artifacts:
+
+* `riot-asset-slicer-macos`: the zipped, unsigned `Riot Asset Slicer.app`.
+* `riot-asset-slicer-windows`: `riot-asset-slicer.exe` with the icon embedded.

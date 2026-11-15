@@ -11,6 +11,26 @@ impl SampleFormat {
     }
 }
 
+/// Header-level facts about an audio file, available without decoding any samples.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AudioInfo {
+    pub sample_rate: u32,
+    pub channels: u16,
+    pub format: SampleFormat,
+    /// Total frames (samples per channel).
+    pub frames: u64,
+}
+
+impl AudioInfo {
+    pub fn duration_seconds(&self) -> f64 {
+        if self.sample_rate == 0 {
+            0.0
+        } else {
+            self.frames as f64 / self.sample_rate as f64
+        }
+    }
+}
+
 /// Decoded PCM, interleaved, normalised to f32 in [-1.0, 1.0] for integer sources.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AudioBuffer {

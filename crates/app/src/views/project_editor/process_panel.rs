@@ -5,8 +5,12 @@ use crate::state::{
     preview::{build_table, MarkerPreview},
     process::{report_rows, report_summary, RunStatus},
 };
-use crate::views::widgets::{self, cell};
-use gpui::{div, prelude::*, px, AnyElement, Context, FontWeight, SharedString};
+use crate::{
+    actions::ProcessProject,
+    theme,
+    views::widgets::{self, cell},
+};
+use gpui::{div, prelude::*, px, AnyElement, Context, FontWeight};
 use gpui_component::{
     button::{Button, ButtonVariants},
     h_flex,
@@ -35,39 +39,52 @@ const REPORT_COLS: [(&str, Option<f32>); 8] = [
     ("Notes", None),
 ];
 
-fn file_label(path: &Option<PathBuf>) -> SharedString {
-    path.as_ref()
-        .map(|p| p.display().to_string())
-        .unwrap_or_else(|| "(none)".into())
-        .into()
-}
+/// Label for the button that opens the output folder in the platform file manager.
+const REVEAL_LABEL: &str = if cfg!(target_os = "macos") {
+    "Show in Finder"
+} else if cfg!(target_os = "windows") {
+    "Show in Explorer"
+} else {
+    "Show in Files"
+};
 
 impl ProjectEditor {
     pub(super) fn render_process_panel(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let picker = |id: &'static str,
                       label: &'static str,
                       path: &Option<PathBuf>,
-                      target,
+                      target: PickTarget,
                       cx: &mut Context<Self>| {
-            h_flex()
-                .gap_2()
-                .items_center()
-                .child(div().w(px(50.)).flex_none().text_sm().child(label))
+            let error = self
+                .pick_error
+                .as_ref()
+                .filter(|(t, _)| *t == target)
+                .map(|(_, e)| e.clone());
+            v_flex()
+                .gap_1()
                 .child(
-                    div()
-                        .flex_1()
-                        .min_w(px(0.))
-                        .text_sm()
-                        .overflow_hidden()
-                        .child(file_label(path)),
+                    h_flex()
+                        .gap_2()
+                        .items_center()
+                        .child(div().w(px(50.)).flex_none().text_sm().child(label))
+                        .child(
+                            widgets::path_label(
+                                (id, 0usize),
+                                path.as_deref(),
+                                "No file chosen",
+                                cx,
+                            )
+                            .flex_1(),
+                        )
+                        .child(
+                            Button::new(id)
+                                .small()
+                                .label("Choose…")
+                                .disabled(self.run.is_running())
+                                .on_click(cx.listener(move |this, _, _, cx| this.pick(target, cx))),
+                        ),
                 )
-                .child(
-                    Button::new(id)
-                        .small()
-                        .label("Choose…")
-                        .disabled(self.run.is_running())
-                        .on_click(cx.listener(move |this, _, _, cx| this.pick(target, cx))),
-                )
+                .children(error.map(|e| widgets::error_text(e, cx).pl(px(58.))))
         };
 
         let hint = if self.midi_path.is_none() || self.wav_path.is_none() {
@@ -104,7 +121,8 @@ impl ProjectEditor {
                             .label("Process")
                             .loading(self.run.is_running())
                             .disabled(!self.can_process())
-                            .on_click(cx.listener(|this, _, _, cx| this.process(cx))),
+                            .tooltip_with_action("Process", &ProcessProject, None)
+                            .on_click(cx.listener(|this, _, window, cx| this.process(window, cx))),
                     )
                     .children(hint.map(|h| widgets::muted(h, cx))),
             )
@@ -127,7 +145,7 @@ impl ProjectEditor {
             MarkerPreview::Regions(r) => r,
         };
         let table = build_table(regions, self.project.assets());
-        let danger_bg = cx.theme().danger.opacity(0.12);
+        let danger_bg = cx.theme().danger.opacity(theme::DANGER_ROW_ALPHA);
         let rows = table.rows.iter().map(|row| {
             let missing = |s: &str| div().text_color(cx.theme().danger).child(s.to_string());
             let (start, end, len, label): (AnyElement, AnyElement, AnyElement, AnyElement) =
@@ -205,8 +223,8 @@ impl ProjectEditor {
                     .into_any_element()
             }
             RunStatus::Finished(report) => {
-                let warn_bg = cx.theme().warning.opacity(0.15);
-                let danger_bg = cx.theme().danger.opacity(0.12);
+                let warn_bg = cx.theme().warning.opacity(theme::WARNING_ROW_ALPHA);
+                let danger_bg = cx.theme().danger.opacity(theme::DANGER_ROW_ALPHA);
                 let rows = report_rows(report).into_iter().enumerate().map(|(i, r)| {
                     let (note, bg): (AnyElement, _) = match (&r.failure, r.clipped) {
                         (Some(reason), _) => (
@@ -244,10 +262,24 @@ impl ProjectEditor {
                 v_flex()
                     .gap_1()
                     .child(
-                        div()
-                            .text_sm()
-                            .font_weight(FontWeight::MEDIUM)
-                            .child(format!("Done: {}", report_summary(report))),
+                        h_flex()
+                            .gap_3()
+                            .items_center()
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .child(format!("Done: {}", report_summary(report))),
+                            )
+                            .child(
+                                Button::new("reveal-output")
+                                    .small()
+                                    .label(REVEAL_LABEL)
+                                    .tooltip(self.project.output_dir().display().to_string())
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        cx.reveal_path(this.project.output_dir())
+                                    })),
+                            ),
                     )
                     .child(
                         v_flex()

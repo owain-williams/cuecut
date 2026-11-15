@@ -8,12 +8,18 @@
 //! * Plain RIFF only: RF64 / BW64 (files > 4 GiB) are rejected. BWF files (RIFF with
 //!   `bext`/`iXML` chunks) are read fine; those extra chunks are not preserved on write.
 //! * 64-bit float WAVs are not supported.
-//! * The whole file is decoded into memory as f32 (4 bytes per sample).
+//!
+//! Memory: [`WavReader`] never decodes the whole file unless asked to via
+//! [`AudioReader::read`]. `probe` reads only the header and `read_frames` seeks straight to
+//! the requested range (constant-time for standard PCM/float layouts), so slicing a 2 GB
+//! session costs about one slice of f32 samples (4 bytes per sample) at a time.
 
-use application::{AudioBuffer, AudioReader, AudioWriter, LoudnessMeter, PortError, SampleFormat};
+use application::{
+    AudioBuffer, AudioInfo, AudioReader, AudioWriter, LoudnessMeter, PortError, SampleFormat,
+};
 use std::{
-    fs,
-    io::{self, BufWriter, Write},
+    fs::{self, File},
+    io::{self, BufReader, BufWriter, Read, Write},
     path::Path,
 };
 
@@ -48,6 +54,9 @@ fn map_io(p: &Path, e: io::Error) -> PortError {
 // Reader
 // ---------------------------------------------------------------------------------------------
 
+/// Streaming WAV reader: [`probe`](AudioReader::probe) reads only the header and
+/// [`read_frames`](AudioReader::read_frames) seeks to the requested range and decodes just
+/// that, so memory use is proportional to the range, not the file.
 #[derive(Debug, Default, Clone)]
 pub struct WavReader;
 
@@ -57,51 +66,120 @@ impl WavReader {
     }
 }
 
-impl AudioReader for WavReader {
-    fn read(&self, p: &Path) -> Result<AudioBuffer, PortError> {
-        let mut reader = hound::WavReader::open(p).map_err(|e| map_hound(p, e))?;
-        let spec = reader.spec();
-        if spec.channels == 0 {
-            return Err(PortError::InvalidFormat {
-                path: path_str(p),
-                message: "zero channels".into(),
-            });
+type HoundFileReader = hound::WavReader<BufReader<File>>;
+
+/// Open `p` and validate its format. Returns the reader positioned at the first sample.
+fn open_wav(p: &Path) -> Result<(HoundFileReader, AudioInfo), PortError> {
+    let reader = hound::WavReader::open(p).map_err(|e| map_hound(p, e))?;
+    let spec = reader.spec();
+    let invalid = |message: String| PortError::InvalidFormat {
+        path: path_str(p),
+        message,
+    };
+    if spec.channels == 0 {
+        return Err(invalid("zero channels".into()));
+    }
+    let format = match spec.sample_format {
+        hound::SampleFormat::Float if spec.bits_per_sample == 32 => {
+            SampleFormat::Float { bits: 32 }
         }
-        // `len()` is the total sample count from the data-chunk header: preallocate once.
-        let mut samples: Vec<f32> = Vec::with_capacity(reader.len() as usize);
-        let format = match spec.sample_format {
-            hound::SampleFormat::Float => {
-                if spec.bits_per_sample != 32 {
-                    return Err(PortError::InvalidFormat {
-                        path: path_str(p),
-                        message: format!("unsupported float bit depth {}", spec.bits_per_sample),
-                    });
-                }
-                for s in reader.samples::<f32>() {
+        hound::SampleFormat::Float => {
+            return Err(invalid(format!(
+                "unsupported float bit depth {}",
+                spec.bits_per_sample
+            )))
+        }
+        hound::SampleFormat::Int if (8..=32).contains(&spec.bits_per_sample) => SampleFormat::Int {
+            bits: spec.bits_per_sample,
+        },
+        hound::SampleFormat::Int => {
+            return Err(invalid(format!(
+                "unsupported integer bit depth {}",
+                spec.bits_per_sample
+            )))
+        }
+    };
+    let info = AudioInfo {
+        sample_rate: spec.sample_rate,
+        channels: spec.channels,
+        format,
+        frames: reader.duration() as u64,
+    };
+    Ok((reader, info))
+}
+
+/// `nBlockAlign` from the `fmt ` chunk (bytes per frame), reading only chunk headers.
+fn block_align(p: &Path) -> Result<u16, PortError> {
+    let io_err = |e: io::Error| map_io(p, e);
+    let mut f = BufReader::new(File::open(p).map_err(io_err)?);
+    let mut riff = [0u8; 12];
+    f.read_exact(&mut riff).map_err(io_err)?;
+    loop {
+        let mut hdr = [0u8; 8];
+        f.read_exact(&mut hdr).map_err(io_err)?;
+        let len = u32::from_le_bytes([hdr[4], hdr[5], hdr[6], hdr[7]]);
+        if &hdr[..4] == b"fmt " {
+            let mut fmt = [0u8; 14];
+            f.read_exact(&mut fmt).map_err(io_err)?;
+            return Ok(u16::from_le_bytes([fmt[12], fmt[13]]));
+        }
+        // Chunks are word-aligned.
+        f.seek_relative(len as i64 + (len & 1) as i64)
+            .map_err(io_err)?;
+    }
+}
+
+/// Position `reader` at `frame`. `hound::WavReader::seek` assumes the sample container is
+/// exactly `bits_per_sample / 8` bytes, which is wrong for e.g. 24-bit-in-32 or 20-bit
+/// `WAVE_FORMAT_EXTENSIBLE` files; for those, decode and discard instead (slower but correct).
+fn seek_to_frame(p: &Path, reader: &mut HoundFileReader, frame: u64) -> Result<(), PortError> {
+    if frame == 0 {
+        return Ok(());
+    }
+    let spec = reader.spec();
+    let hound_frame_bytes = (spec.bits_per_sample / 8) as u32 * spec.channels as u32;
+    if spec.bits_per_sample.is_multiple_of(8) && block_align(p)? as u32 == hound_frame_bytes {
+        // frame <= duration() (a u32), checked by the caller.
+        reader.seek(frame as u32).map_err(|e| map_io(p, e))
+    } else {
+        let skip = frame as usize * spec.channels as usize;
+        for s in reader.samples::<i32>().take(skip) {
+            s.map_err(|e| map_hound(p, e))?;
+        }
+        Ok(())
+    }
+}
+
+impl AudioReader for WavReader {
+    fn probe(&self, p: &Path) -> Result<AudioInfo, PortError> {
+        open_wav(p).map(|(_, info)| info)
+    }
+
+    fn read_frames(&self, p: &Path, start: u64, end: u64) -> Result<AudioBuffer, PortError> {
+        let (mut reader, info) = open_wav(p)?;
+        let start = start.min(info.frames);
+        let end = end.clamp(start, info.frames);
+        seek_to_frame(p, &mut reader, start)?;
+        let n = ((end - start) * info.channels as u64) as usize;
+        let mut samples: Vec<f32> = Vec::with_capacity(n);
+        match info.format {
+            SampleFormat::Float { .. } => {
+                for s in reader.samples::<f32>().take(n) {
                     samples.push(s.map_err(|e| map_hound(p, e))?);
                 }
-                SampleFormat::Float { bits: 32 }
             }
-            hound::SampleFormat::Int => {
-                let bits = spec.bits_per_sample;
-                if !(8..=32).contains(&bits) {
-                    return Err(PortError::InvalidFormat {
-                        path: path_str(p),
-                        message: format!("unsupported integer bit depth {bits}"),
-                    });
-                }
+            SampleFormat::Int { bits } => {
                 let scale = 1.0 / (1u64 << (bits - 1)) as f64;
-                for s in reader.samples::<i32>() {
+                for s in reader.samples::<i32>().take(n) {
                     let v = s.map_err(|e| map_hound(p, e))?;
                     samples.push((v as f64 * scale) as f32);
                 }
-                SampleFormat::Int { bits }
             }
-        };
+        }
         Ok(AudioBuffer {
-            sample_rate: spec.sample_rate,
-            channels: spec.channels,
-            format,
+            sample_rate: info.sample_rate,
+            channels: info.channels,
+            format: info.format,
             samples,
         })
     }
@@ -401,6 +479,117 @@ mod tests {
         assert_eq!(WavReader::new().read(&p).unwrap().samples.len(), 10);
         // No temp files left behind.
         assert_eq!(fs::read_dir(p.parent().unwrap()).unwrap().count(), 1);
+    }
+
+    /// Distinct, non-trivial samples so any off-by-one frame/channel shows up.
+    fn ramp(frames: usize, channels: u16, format: SampleFormat) -> AudioBuffer {
+        let n = frames * channels as usize;
+        AudioBuffer {
+            sample_rate: 48_000,
+            channels,
+            format,
+            samples: (0..n)
+                .map(|i| ((i as f32 * 0.618_034).fract() - 0.5) * 1.8)
+                .collect(),
+        }
+    }
+
+    /// `read_frames` must equal slicing a full read, for interior ranges, ranges touching
+    /// EOF, ranges past EOF (clamped) and inverted/empty ranges.
+    fn assert_ranges_match_full_read(p: &Path, frames: u64) {
+        let r = WavReader::new();
+        let full = r.read_frames(p, 0, u64::MAX).unwrap();
+        assert_eq!(full.frames(), frames);
+        let ranges = [
+            (0, 1),
+            (0, frames),
+            (1, 2),
+            (3, 777),
+            (frames / 2, frames / 2 + 13),
+            (frames - 5, frames),
+            (frames - 1, frames),
+            (frames - 5, frames + 1_000),
+            (frames, frames + 10),
+            (frames + 10, frames + 20),
+            (7, 7),
+            (9, 4),
+        ];
+        for (s, e) in ranges {
+            let got = r.read_frames(p, s, e).unwrap();
+            let want = full.slice_frames(s, e);
+            assert_eq!(got, want, "range {s}..{e}");
+        }
+    }
+
+    #[test]
+    fn probe_reports_header_without_decoding() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("probe.wav");
+        WavWriter::new()
+            .write(&p, &ramp(1_234, 2, SampleFormat::Int { bits: 24 }))
+            .unwrap();
+        let info = WavReader::new().probe(&p).unwrap();
+        assert_eq!(
+            info,
+            AudioInfo {
+                sample_rate: 48_000,
+                channels: 2,
+                format: SampleFormat::Int { bits: 24 },
+                frames: 1_234,
+            }
+        );
+    }
+
+    #[test]
+    fn read_frames_matches_full_read_stereo() {
+        let frames = 4_321;
+        for format in [
+            SampleFormat::Int { bits: 16 },
+            SampleFormat::Int { bits: 24 },
+            SampleFormat::Float { bits: 32 },
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let p = dir.path().join("range.wav");
+            let src = ramp(frames, 2, format);
+            WavWriter::new().write(&p, &src).unwrap();
+            assert_ranges_match_full_read(&p, frames as u64);
+            // And the full read matches what was written (within 1 LSB for integers).
+            let full = WavReader::new().read(&p).unwrap();
+            let lsb = match format {
+                SampleFormat::Int { bits } => 1.0 / (1u64 << (bits - 1)) as f32,
+                SampleFormat::Float { .. } => 0.0,
+            };
+            for (a, b) in src.samples.iter().zip(&full.samples) {
+                assert!((a - b).abs() <= lsb, "{format:?}: {a} vs {b}");
+            }
+        }
+    }
+
+    #[test]
+    fn read_frames_handles_24_bit_in_32_bit_container() {
+        // WAVE_FORMAT_EXTENSIBLE with 4-byte containers: hound's own seek would land on the
+        // wrong byte here, so the reader must fall back to decode-and-skip.
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("pad.wav");
+        let spec = hound::WavSpecEx {
+            spec: hound::WavSpec {
+                channels: 2,
+                sample_rate: 48_000,
+                bits_per_sample: 24,
+                sample_format: hound::SampleFormat::Int,
+            },
+            bytes_per_sample: 4,
+        };
+        let frames = 1_000u64;
+        let mut w =
+            hound::WavWriter::new_with_spec_ex(BufWriter::new(File::create(&p).unwrap()), spec)
+                .unwrap();
+        for i in 0..frames as i32 * 2 {
+            w.write_sample((i * 7_919) % 8_388_607 - 4_000_000).unwrap();
+        }
+        w.finalize().unwrap();
+        assert_eq!(block_align(&p).unwrap(), 8);
+        assert_ranges_match_full_read(&p, frames);
     }
 
     #[test]

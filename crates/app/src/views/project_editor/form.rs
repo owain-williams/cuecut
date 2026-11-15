@@ -1,7 +1,7 @@
 //! Project details: name, asset prefix, output folder, Save.
 use super::{PickTarget, ProjectEditor};
-use crate::views::widgets;
-use gpui::{div, prelude::*, px, Context};
+use crate::{actions::SaveProject, views::widgets};
+use gpui::{div, prelude::*, Context};
 use gpui_component::{
     button::{Button, ButtonVariants},
     h_flex,
@@ -24,7 +24,6 @@ impl ProjectEditor {
                 };
                 format!("{}{sep}<asset>.wav", self.project.asset_prefix().as_str())
             });
-        let output_dir = self.project.output_dir().display().to_string();
 
         let save_label = if self.dirty { "Save •" } else { "Save" };
         let status = self.status.clone().map(|s| match s {
@@ -61,22 +60,20 @@ impl ProjectEditor {
                 "Output folder",
                 h_flex()
                     .gap_2()
+                    .items_center()
                     .child(
-                        div()
-                            .flex_1()
-                            .min_w(px(0.))
-                            .px_2()
-                            .py_1()
-                            .rounded_md()
-                            .border_1()
-                            .border_color(cx.theme().input)
-                            .text_sm()
-                            .overflow_hidden()
-                            .child(if output_dir.is_empty() {
-                                "(not set)".to_string()
-                            } else {
-                                output_dir
-                            }),
+                        widgets::path_label(
+                            "output-dir",
+                            Some(self.project.output_dir()),
+                            "(not set)",
+                            cx,
+                        )
+                        .flex_1()
+                        .px_2()
+                        .py_1()
+                        .rounded_md()
+                        .border_1()
+                        .border_color(cx.theme().input),
                     )
                     .child(
                         Button::new("pick-output")
@@ -97,7 +94,10 @@ impl ProjectEditor {
                         Button::new("save-project")
                             .primary()
                             .label(save_label)
-                            .on_click(cx.listener(|this, _, _, cx| this.save(cx))),
+                            .tooltip_with_action("Save project", &SaveProject, None)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.save(cx);
+                            })),
                     )
                     .children(status),
             )

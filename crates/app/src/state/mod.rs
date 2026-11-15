@@ -2,5 +2,7 @@
 //! rows and strings the views render. Business rules stay in `domain` /
 //! `application`; this layer only adapts and formats.
 pub mod format;
+pub mod naming;
+pub mod paths;
 pub mod preview;
 pub mod process;

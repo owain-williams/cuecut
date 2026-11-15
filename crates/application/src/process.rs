@@ -1,4 +1,5 @@
 use crate::{
+    audio::AudioInfo,
     error::{PortError, ProcessError},
     ports::{AudioReader, AudioWriter, LoudnessMeter, MarkerSource},
 };
@@ -64,6 +65,9 @@ impl ProcessReport {
 /// Structural problems (bad markers, count mismatch, regions past end of audio) abort
 /// before anything is written. Per-asset problems (e.g. silent slice) are reported and
 /// processing continues with the next asset.
+///
+/// Memory: the WAV is probed (header only) and then decoded one region at a time, so peak
+/// memory is about the largest single slice, not the whole recording.
 #[derive(Clone)]
 pub struct ProcessProject {
     markers: Arc<dyn MarkerSource>,
@@ -110,11 +114,12 @@ impl ProcessProject {
         let regions = pair_markers(&markers)?;
         let jobs = plan_slices(project, &regions)?;
 
+        // Header only: the WAV is decoded one region at a time below.
         progress(ProcessProgress::ReadingAudio);
-        let audio = self.reader.read(wav_path)?;
-        let duration = audio.duration_seconds();
+        let info = self.reader.probe(wav_path)?;
+        let duration = info.duration_seconds();
         // Small tolerance: a region ending within one frame of EOF is fine.
-        let tolerance = 1.0 / audio.sample_rate.max(1) as f64;
+        let tolerance = 1.0 / info.sample_rate.max(1) as f64;
         for (index, job) in jobs.iter().enumerate() {
             if job.region.end.value() > duration + tolerance {
                 return Err(ProcessError::RegionBeyondAudio {
@@ -134,7 +139,7 @@ impl ProcessProject {
                 total,
                 name: job.asset.name.as_str().to_string(),
             });
-            let outcome = match self.process_one(project, &audio, &job) {
+            let outcome = match self.process_one(project, wav_path, &info, &job) {
                 Ok(o) => o,
                 Err(e) => AssetOutcome::Failed {
                     reason: e.to_string(),
@@ -155,12 +160,16 @@ impl ProcessProject {
     fn process_one(
         &self,
         project: &Project,
-        audio: &crate::AudioBuffer,
+        wav_path: &Path,
+        info: &AudioInfo,
         job: &SliceJob,
     ) -> Result<AssetOutcome, ProcessError> {
-        let sr = audio.sample_rate;
-        let mut slice =
-            audio.slice_frames(job.region.start.to_frame(sr), job.region.end.to_frame(sr));
+        let sr = info.sample_rate;
+        let mut slice = self.reader.read_frames(
+            wav_path,
+            job.region.start.to_frame(sr),
+            job.region.end.to_frame(sr),
+        )?;
         let measured = self.meter.integrated_lufs(&slice)?;
         let gain = Decibels::to_reach(job.asset.target_lufs, measured)?;
         slice.apply_gain(gain.linear());
@@ -202,10 +211,23 @@ mod tests {
                 .collect())
         }
     }
-    struct FakeReader(AudioBuffer);
+    /// In-memory reader that records every `read_frames` range it is asked for.
+    struct FakeReader {
+        audio: AudioBuffer,
+        reads: Mutex<Vec<(u64, u64)>>,
+    }
     impl AudioReader for FakeReader {
-        fn read(&self, _: &Path) -> Result<AudioBuffer, PortError> {
-            Ok(self.0.clone())
+        fn probe(&self, _: &Path) -> Result<AudioInfo, PortError> {
+            Ok(AudioInfo {
+                sample_rate: self.audio.sample_rate,
+                channels: self.audio.channels,
+                format: self.audio.format,
+                frames: self.audio.frames(),
+            })
+        }
+        fn read_frames(&self, _: &Path, start: u64, end: u64) -> Result<AudioBuffer, PortError> {
+            self.reads.lock().unwrap().push((start, end));
+            Ok(self.audio.slice_frames(start, end))
         }
     }
     #[derive(Default)]
@@ -229,7 +251,14 @@ mod tests {
         }
     }
 
-    fn setup(markers: Vec<f64>, assets: &[&str]) -> (ProcessProject, Arc<FakeWriter>, Project) {
+    struct Setup {
+        uc: ProcessProject,
+        writer: Arc<FakeWriter>,
+        reader: Arc<FakeReader>,
+        project: Project,
+    }
+
+    fn setup(markers: Vec<f64>, assets: &[&str]) -> Setup {
         // 1 s @ 10 Hz mono: first half 0.1 amplitude, second half silent.
         let mut samples = vec![0.1f32; 5];
         samples.extend(vec![0.0f32; 5]);
@@ -240,9 +269,13 @@ mod tests {
             samples,
         };
         let writer = Arc::new(FakeWriter::default());
+        let reader = Arc::new(FakeReader {
+            audio,
+            reads: Mutex::default(),
+        });
         let uc = ProcessProject::new(
             Arc::new(FakeMarkers(markers)),
-            Arc::new(FakeReader(audio)),
+            reader.clone(),
             writer.clone(),
             Arc::new(PeakMeter),
         );
@@ -255,12 +288,22 @@ mod tests {
             p.add_asset(AssetName::new(a).unwrap(), Lufs::new(-6.0).unwrap())
                 .unwrap();
         }
-        (uc, writer, p)
+        Setup {
+            uc,
+            writer,
+            reader,
+            project: p,
+        }
     }
 
     #[test]
     fn slices_and_normalises() {
-        let (uc, writer, p) = setup(vec![0.0, 0.5, 0.5, 1.0], &["a", "b"]);
+        let Setup {
+            uc,
+            writer,
+            reader,
+            project: p,
+        } = setup(vec![0.0, 0.5, 0.5, 1.0], &["a", "b"]);
         let mut events = vec![];
         let r = uc
             .execute(&p, Path::new("m"), Path::new("w"), &mut |e| events.push(e))
@@ -283,11 +326,19 @@ mod tests {
         assert!(matches!(r.results[1].outcome, AssetOutcome::Failed { .. }));
         assert_eq!(r.failed(), 1);
         assert_eq!(events.last(), Some(&ProcessProgress::Done));
+        assert_eq!(events[1], ProcessProgress::ReadingAudio);
+        // Only each region is decoded, never the whole file.
+        assert_eq!(*reader.reads.lock().unwrap(), vec![(0, 5), (5, 10)]);
     }
 
     #[test]
     fn aborts_on_count_mismatch_before_writing() {
-        let (uc, writer, p) = setup(vec![0.0, 0.5], &["a", "b"]);
+        let Setup {
+            uc,
+            writer,
+            project: p,
+            ..
+        } = setup(vec![0.0, 0.5], &["a", "b"]);
         assert!(uc
             .execute(&p, Path::new("m"), Path::new("w"), &mut |_| {})
             .is_err());
@@ -296,10 +347,18 @@ mod tests {
 
     #[test]
     fn aborts_when_region_past_end() {
-        let (uc, _, p) = setup(vec![0.0, 2.0], &["a"]);
+        let Setup {
+            uc,
+            writer,
+            reader,
+            project: p,
+        } = setup(vec![0.0, 0.5, 0.5, 2.0], &["a", "b"]);
         assert!(matches!(
             uc.execute(&p, Path::new("m"), Path::new("w"), &mut |_| {}),
-            Err(ProcessError::RegionBeyondAudio { .. })
+            Err(ProcessError::RegionBeyondAudio { index: 1, .. })
         ));
+        // Validation uses the probed duration, before any audio is decoded or written.
+        assert!(reader.reads.lock().unwrap().is_empty());
+        assert!(writer.0.lock().unwrap().is_empty());
     }
 }

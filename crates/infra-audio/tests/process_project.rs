@@ -2,7 +2,7 @@
 
 use application::{
     AssetOutcome, AudioBuffer, AudioReader, AudioWriter, LoudnessMeter, MarkerSource, PortError,
-    ProcessProject, SampleFormat,
+    ProcessError, ProcessProgress, ProcessProject, SampleFormat,
 };
 use domain::{AssetName, AssetPrefix, Lufs, Marker, Project, ProjectName, Seconds};
 use infra_audio::{Ebur128Meter, WavReader, WavWriter};
@@ -43,6 +43,40 @@ fn source() -> AudioBuffer {
 }
 
 #[test]
+fn region_past_end_is_rejected_from_header_before_writing() {
+    let dir = tempfile::tempdir().unwrap();
+    let wav = dir.path().join("session.wav");
+    WavWriter::new().write(&wav, &source()).unwrap();
+    assert_eq!(WavReader::new().probe(&wav).unwrap().frames, 6 * 48_000);
+
+    let out_dir = dir.path().join("out");
+    let mut project = Project::new(
+        ProjectName::new("P").unwrap(),
+        AssetPrefix::new("VO").unwrap(),
+        out_dir.clone(),
+    );
+    for name in ["a", "b"] {
+        project
+            .add_asset(AssetName::new(name).unwrap(), Lufs::new(-18.0).unwrap())
+            .unwrap();
+    }
+    let uc = ProcessProject::new(
+        Arc::new(FakeMarkers(vec![0.1, 1.9, 2.1, 7.0])),
+        Arc::new(WavReader::new()),
+        Arc::new(WavWriter::new()),
+        Arc::new(Ebur128Meter::new()),
+    );
+    let err = uc
+        .execute(&project, Path::new("unused.mid"), &wav, &mut |_| {})
+        .unwrap_err();
+    assert!(
+        matches!(err, ProcessError::RegionBeyondAudio { index: 1, .. }),
+        "{err:?}"
+    );
+    assert!(!out_dir.exists(), "nothing may be written");
+}
+
+#[test]
 fn slices_are_written_at_target_loudness() {
     let dir = tempfile::tempdir().unwrap();
     let wav = dir.path().join("session.wav");
@@ -67,9 +101,13 @@ fn slices_are_written_at_target_loudness() {
         Arc::new(WavWriter::new()),
         Arc::new(Ebur128Meter::new()),
     );
+    let mut events = Vec::new();
     let report = uc
-        .execute(&project, Path::new("unused.mid"), &wav, &mut |_| {})
+        .execute(&project, Path::new("unused.mid"), &wav, &mut |e| {
+            events.push(e)
+        })
         .unwrap();
+    assert_eq!(events[1], ProcessProgress::ReadingAudio);
     assert_eq!(report.failed(), 0, "{report:?}");
 
     let reader = WavReader::new();
@@ -83,6 +121,11 @@ fn slices_are_written_at_target_loudness() {
         let written = reader.read(path).unwrap();
         assert_eq!(written.format, SampleFormat::Int { bits: 24 });
         assert_eq!(written.channels, 2);
+        let (start, end) = (
+            (result.start_seconds * 48_000.0).round() as u64,
+            (result.end_seconds * 48_000.0).round() as u64,
+        );
+        assert_eq!(written.frames(), end - start, "{name}: slice length");
         let lufs = meter.integrated_lufs(&written).unwrap();
         assert!((lufs - target).abs() < 0.1, "{name}: {lufs} vs {target}");
     }
