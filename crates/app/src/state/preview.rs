@@ -104,11 +104,11 @@ impl MarkerPicker {
         self.edited = true;
     }
 
-    /// "3 of 8 markers selected"
+    /// "3 of 8 markers checked"
     pub fn count_text(&self) -> String {
         let total = self.selection.len();
         format!(
-            "{} of {total} marker{} selected",
+            "{} of {total} marker{} checked",
             self.selection.checked_count(),
             plural(total)
         )
@@ -231,8 +231,8 @@ impl MarkerPicker {
         match self.validity() {
             Validity::Valid(n) if n == asset_count => None,
             Validity::Valid(n) => Some(count_mismatch(n, asset_count)),
-            Validity::Nothing => Some("Check the in and out markers to slice.".into()),
-            _ => Some("Fix the marker selection first.".into()),
+            Validity::Nothing => Some("Check the In and Out markers to slice.".into()),
+            _ => Some("Fix the checked markers first (see above the list).".into()),
         }
     }
 }
@@ -264,7 +264,7 @@ pub enum Tone {
 impl Validity {
     pub fn text(&self) -> String {
         match self {
-            Self::Nothing => "Check an in and an out marker for each asset.".into(),
+            Self::Nothing => "Check an In and an Out marker for each asset.".into(),
             Self::Valid(n) => format!("{n} region{}", plural(*n)),
             Self::Odd => {
                 "Odd number checked: the last In has no Out. Check one more marker or uncheck one."
@@ -275,7 +275,11 @@ impl Validity {
                 pair + 1
             ),
             Self::Overlap { pair } => {
-                format!("Pair {} starts before pair {} ends.", pair + 1, pair)
+                format!(
+                    "Pair {} starts before pair {} ends. Uncheck markers so the pairs don't overlap.",
+                    pair + 1,
+                    pair
+                )
             }
             Self::Other(e) => e.clone(),
         }
@@ -319,11 +323,11 @@ pub struct CreateOffer {
 }
 
 impl CreateOffer {
-    /// "Create 3 assets from selected markers" / "Add …" when assets already exist.
+    /// "Create 3 assets from checked markers" / "Add …" when assets already exist.
     pub fn action_label(&self) -> String {
         let n = self.names.len();
         let verb = if self.prominent { "Create" } else { "Add" };
-        format!("{verb} {n} asset{} from selected markers", plural(n))
+        format!("{verb} {n} asset{} from checked markers", plural(n))
     }
 }
 
@@ -341,10 +345,10 @@ fn split_label(label: &str, prefix: &AssetPrefix) -> (Option<String>, String) {
     }
 }
 
-/// "The selected markers form 3 regions but the project has 2 assets."
+/// "The checked markers form 3 regions but the project has 2 assets."
 fn count_mismatch(regions: usize, assets: usize) -> String {
     format!(
-        "The selected markers form {regions} region{} but the project has {assets} asset{}.",
+        "The checked markers form {regions} region{} but the project has {assets} asset{}. Check one In/Out pair per asset, or add or remove assets.",
         plural(regions),
         plural(assets)
     )
@@ -446,7 +450,7 @@ mod tests {
         assert_eq!(p.selection.checked_indices(), vec![1, 2, 3, 4]);
         assert_eq!(p.basis, SuggestionBasis::PrefixedLabels);
         assert!(p.basis_text().contains(PREFIX));
-        assert_eq!(p.count_text(), "4 of 6 markers selected");
+        assert_eq!(p.count_text(), "4 of 6 markers checked");
         assert_eq!(p.validity(), Validity::Valid(2));
         assert_eq!(p.validity().tone(), Tone::Ok);
         assert!(!p.edited);
@@ -483,7 +487,7 @@ mod tests {
         p.clear();
         assert_eq!(p.validity(), Validity::Nothing);
         assert_eq!(p.validity().tone(), Tone::Neutral);
-        assert_eq!(p.count_text(), "0 of 6 markers selected");
+        assert_eq!(p.count_text(), "0 of 6 markers checked");
         assert!(p.table(&[]).is_none());
         assert!(p.process_blocker(0).unwrap().contains("Check"));
     }
@@ -550,10 +554,7 @@ mod tests {
         let offer = p.create_offer(&prefix(PREFIX), &[]).unwrap();
         assert!(offer.prominent);
         assert_eq!(offer.names, vec!["punch_1", "kick"]);
-        assert_eq!(
-            offer.action_label(),
-            "Create 2 assets from selected markers"
-        );
+        assert_eq!(offer.action_label(), "Create 2 assets from checked markers");
     }
 
     #[test]

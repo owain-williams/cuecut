@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Regenerates the app icons in assets/icons/ from the Riot square logomark.
+# Regenerates the app icons in assets/icons/ from the cuecut mark (cream disc on a
+# near-black tile), drawn by scripts/brand-mark.swift.
 #
 #   scripts/make-icons.sh
 #
@@ -15,15 +16,16 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-SRC="$ROOT/assets/brand/001.4_RG_2021_LOGOMARK_SQ_RED_OFFWHITE.png"
 OUT="$ROOT/assets/icons"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
+SRC="$WORK/source.png"
 
 for tool in sips iconutil swift python3; do
     command -v "$tool" >/dev/null || { echo "missing required tool: $tool" >&2; exit 1; }
 done
 mkdir -p "$OUT"
+swift "$ROOT/scripts/brand-mark.swift" icon "$SRC" 1500
 
 # --- masters ---------------------------------------------------------------
 # macOS: Apple icon grid — 824 px tile centred on a 1024 canvas, corner radius

@@ -1,4 +1,4 @@
-//! Domain layer for the Riot asset slicer.
+//! Domain layer for cuecut.
 //!
 //! Pure business rules: no IO, no audio/MIDI libraries, no UI.
 //!

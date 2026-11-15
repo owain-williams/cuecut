@@ -44,19 +44,19 @@ jobs:
         shell: pwsh
         run: |
           Add-Type -AssemblyName System.Drawing
-          $icon = [System.Drawing.Icon]::ExtractAssociatedIcon("target/release/riot-asset-slicer.exe")
-          if (-not $icon) { throw "no icon embedded in riot-asset-slicer.exe" }
-          (Get-Item target/release/riot-asset-slicer.exe).VersionInfo | Format-List ProductName, FileDescription, FileVersion
+          $icon = [System.Drawing.Icon]::ExtractAssociatedIcon("target/release/cuecut.exe")
+          if (-not $icon) { throw "no icon embedded in cuecut.exe" }
+          (Get-Item target/release/cuecut.exe).VersionInfo | Format-List ProductName, FileDescription, FileVersion
 
       - name: Upload Windows exe
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
         with:
-          name: riot-asset-slicer-windows
-          path: target/release/riot-asset-slicer.exe
+          name: cuecut-windows
+          path: target/release/cuecut.exe
           if-no-files-found: error
 
-      # macOS: assemble "Riot Asset Slicer.app" (unsigned) and zip it with ditto.
+      # macOS: assemble "cuecut.app" (unsigned) and zip it with ditto.
       - name: Bundle macOS app
         if: runner.os == 'macOS'
         run: scripts/bundle-macos.sh --zip
@@ -65,6 +65,6 @@ jobs:
         if: runner.os == 'macOS'
         uses: actions/upload-artifact@v4
         with:
-          name: riot-asset-slicer-macos
+          name: cuecut-macos
           path: target/release/bundle/osx/*.zip
           if-no-files-found: error

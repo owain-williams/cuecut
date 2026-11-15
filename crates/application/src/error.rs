@@ -21,7 +21,8 @@ pub enum ProcessError {
     #[error(transparent)]
     Port(#[from] PortError),
     #[error(
-        "region {index} ({start:.3}s–{end:.3}s) extends past the end of the WAV ({duration:.3}s)"
+        "Region {} ({start:.3}s to {end:.3}s) ends after the WAV does ({duration:.3}s). Check that the MIDI and WAV come from the same session and start position.",
+        index + 1
     )]
     RegionBeyondAudio {
         index: usize,
@@ -29,7 +30,7 @@ pub enum ProcessError {
         end: f64,
         duration: f64,
     },
-    #[error("written, but could not be read back to measure its loudness: {source}")]
+    #[error("Written, but the file could not be read back to measure its loudness ({source}). Check the output folder, then process again.")]
     Verify {
         path: std::path::PathBuf,
         #[source]

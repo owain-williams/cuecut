@@ -1,4 +1,4 @@
-# Riot Asset Slicer — architecture
+# cuecut — architecture
 
 Clean architecture, dependency arrows point inward only:
 

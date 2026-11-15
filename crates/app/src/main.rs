@@ -1,4 +1,4 @@
-//! Riot Asset Slicer desktop app (GPUI). Composition root + UI.
+//! cuecut desktop app (GPUI). Composition root + UI.
 //
 // Hide the console window on Windows release builds.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
@@ -18,8 +18,8 @@ use services::Services;
 use views::AppView;
 
 fn main() {
-    // `RIOT_ASSET_SLICER_PROJECTS_DIR` overrides where project files live (testing, portable installs).
-    let projects_dir = std::env::var_os("RIOT_ASSET_SLICER_PROJECTS_DIR")
+    // `CUECUT_PROJECTS_DIR` overrides where project files live (testing, portable installs).
+    let projects_dir = std::env::var_os("CUECUT_PROJECTS_DIR")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(infra_persistence::default_projects_dir);
     let services = Services::wire(projects_dir);

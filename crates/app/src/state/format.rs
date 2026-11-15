@@ -30,7 +30,7 @@ pub fn parse_number(raw: &str) -> Result<f64, String> {
         .trim();
     t.replace(',', ".")
         .parse::<f64>()
-        .map_err(|_| format!("{raw:?} is not a number"))
+        .map_err(|_| "Enter a number, like -16.".to_string())
 }
 
 #[cfg(test)]

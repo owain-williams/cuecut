@@ -1,13 +1,8 @@
 //! Project details: name, asset prefix, output folder, Save.
 use super::{PickTarget, ProjectEditor};
 use crate::{actions::SaveProject, views::widgets};
-use gpui::{div, prelude::*, Context};
-use gpui_component::{
-    button::{Button, ButtonVariants},
-    h_flex,
-    input::Input,
-    ActiveTheme, Sizable,
-};
+use gpui::{prelude::*, Context};
+use gpui_component::{button::Button, h_flex, input::Input, ActiveTheme, Sizable};
 
 impl ProjectEditor {
     pub(super) fn render_form(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -26,8 +21,9 @@ impl ProjectEditor {
             });
 
         let save_label = if self.dirty { "Save •" } else { "Save" };
+        // Plain confirmation: teal is reserved for "on target".
         let status = self.status.clone().map(|s| match s {
-            Ok(m) => div().text_sm().text_color(cx.theme().success).child(m),
+            Ok(m) => widgets::muted(m, cx),
             Err(m) => widgets::error_text(m, cx).text_sm(),
         });
 
@@ -92,7 +88,6 @@ impl ProjectEditor {
                     .items_center()
                     .child(
                         Button::new("save-project")
-                            .primary()
                             .label(save_label)
                             .tooltip_with_action("Save project", &SaveProject, None)
                             .on_click(cx.listener(|this, _, _, cx| {

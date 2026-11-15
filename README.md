@@ -1,4 +1,11 @@
-# Riot Asset Slicer
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/cuecut-lockup-cream.svg">
+    <img alt="cuecut" src="assets/brand/cuecut-lockup-ink.svg" height="56">
+  </picture>
+</h1>
+
+**Audio, ready for play.**
 
 Desktop tool (Rust + [GPUI](https://www.gpui.rs/)) that cuts one long WAV recording into
 individual, loudness-normalised asset files, using in/out markers from a MIDI file exported
@@ -10,7 +17,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the crate layout (clean architecture 
 
 1. **Create a project** with **New** in the sidebar. A project stores:
    * **Name**
-   * **Asset prefix**: put in front of every output file name (optional), e.g. `VO_Ahri`
+   * **Asset prefix**: put in front of every output file name (optional), e.g. `VO_Guide`
    * **Output folder**: where the sliced WAVs are written (**Choose…**)
    * An **ordered list of assets**: each has a name and a target loudness in LUFS
      (-70 to 0, default -16).
@@ -26,11 +33,11 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the crate layout (clean architecture 
    the asset prefix), otherwise prefixed markers that pair up by label
    (`mus_x_punch_1_in` / `mus_x_punch_1_out`), otherwise every marker if the count is even.
    A line under the count says which rule was used. **Use suggestion** re-applies the
-   guess, **Select all** and **Clear** do what they say. Your checks are kept when you edit
+   guess, **Check all** and **Uncheck all** do what they say. Your checks are kept when you edit
    the prefix or assets; they are only replaced when you pick a MIDI file again.
    Below the list, a preview shows each region formed by the checked markers next to the
    asset it maps to, which is exactly what Process slices.
-   If the project has no assets yet, **Create N assets from selected markers** adds one
+   If the project has no assets yet, **Create N assets from checked markers** adds one
    asset per checked pair, named from the labels with the prefix removed
    (`<prefix>punch_1_in` + `<prefix>punch_1_out` gives `punch_1`, target -16 LUFS), and
    saves the project. If the project has assets but none match the labels, the same
@@ -47,12 +54,12 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the crate layout (clean architecture 
 
 Projects are saved as one JSON file per project (`<uuid>.json`, `schema_version: 1`) in:
 
-| OS      | Location                                                        |
-|---------|-----------------------------------------------------------------|
-| macOS   | `~/Library/Application Support/com.Riot.AssetSlicer/projects`   |
-| Windows | `%APPDATA%\Riot\AssetSlicer\data\projects`                      |
+| OS      | Location                                          |
+|---------|---------------------------------------------------|
+| macOS   | `~/Library/Application Support/cuecut/projects` |
+| Windows | `%APPDATA%\cuecut\data\projects`              |
 
-To use a different folder, set the `RIOT_ASSET_SLICER_PROJECTS_DIR` environment variable.
+To use a different folder, set the `CUECUT_PROJECTS_DIR` environment variable.
 
 ## MIDI expectations
 
@@ -76,7 +83,7 @@ To use a different folder, set the `RIOT_ASSET_SLICER_PROJECTS_DIR` environment 
 
 ## Output
 
-* File name: `<prefix>_<asset>.wav`, for example `VO_Ahri_Attack_01.wav`. The `_` is left
+* File name: `<prefix>_<asset>.wav`, for example `VO_Guide_Attack_01.wav`. The `_` is left
   out when the prefix is empty or already ends in `_`, `-`, `.` or a space.
 * The sample rate, channel count and sample format of the source WAV are kept.
 * Each slice gets one gain of `target − measured` dB, where measured is the integrated
@@ -90,7 +97,7 @@ To use a different folder, set the `RIOT_ASSET_SLICER_PROJECTS_DIR` environment 
 Requires a recent stable Rust toolchain ([rustup](https://rustup.rs)).
 
 ```sh
-cargo build --release -p app        # binary: target/release/riot-asset-slicer(.exe)
+cargo build --release -p app        # binary: target/release/cuecut(.exe)
 cargo test --workspace
 cargo run -p app                    # run the app in debug
 ```
@@ -110,8 +117,8 @@ cargo run -p app                    # run the app in debug
 
 ## Packaging and app icon
 
-The icons live in `assets/icons/` and are generated from the Riot square logomark
-(`assets/brand/001.4_RG_2021_LOGOMARK_SQ_RED_OFFWHITE.png`):
+The icons live in `assets/icons/` and are generated from the cuecut mark (cream disc on a
+near-black tile), drawn in code by `scripts/brand-mark.swift`:
 
 | File | Used for |
 | --- | --- |
@@ -125,27 +132,44 @@ To regenerate them after changing the source artwork, run on a Mac:
 scripts/make-icons.sh   # needs only the Xcode CLT (sips, iconutil, swift) and python3
 ```
 
+### Brand artwork
+
+`assets/brand/` holds the cuecut artwork. Everything there is generated, so edit the scripts
+rather than the files:
+
+| File | Made by |
+| --- | --- |
+| `cuecut-mark.svg` | `swift scripts/brand-mark.swift svg assets/brand/cuecut-mark.svg` |
+| `cuecut-wordmark.svg` | `python3 -I scripts/wordmark.py Poppins-ExtraBold.ttf assets/brand/cuecut-wordmark.svg` |
+| `cuecut-lockup-{ink,cream}.svg` | Mark plus wordmark, for this README. |
+
+The wordmark is outlined from [Poppins](https://github.com/google/fonts/tree/main/ofl/poppins)
+ExtraBold (SIL Open Font License, see `assets/brand/Poppins-OFL.txt`). It is the closest open match
+to the brand sheet's lettering. Swap in the real logo artwork when it exists, and update
+`WORDMARK_ASPECT` in `crates/app/src/assets.rs` if the proportions change. The app embeds
+the SVGs, so it needs no font at runtime.
+
 ### macOS app bundle
 
 ```sh
-scripts/bundle-macos.sh         # target/release/bundle/osx/Riot Asset Slicer.app
-scripts/bundle-macos.sh --zip   # also writes Riot-Asset-Slicer-<version>-macos.zip (ditto)
+scripts/bundle-macos.sh         # target/release/bundle/osx/cuecut.app
+scripts/bundle-macos.sh --zip   # also writes cuecut-<version>-macos.zip (ditto)
 ```
 
 The script builds `--release` and assembles the `.app` by hand: bundle ID
-`com.riot.assetslicer`, version from `Cargo.toml`, `AppIcon.icns`,
+`io.github.owain-williams.cuecut`, version from `Cargo.toml`, `AppIcon.icns`,
 `NSHighResolutionCapable`, minimum macOS 11.0.
 
 The bundle is **not code signed or notarized** yet. The script has a marked placeholder
 step for `codesign` and `notarytool` once a Developer ID is available. Until then, open a
 downloaded copy with right-click → Open, or clear the quarantine flag:
-`xattr -dr com.apple.quarantine "Riot Asset Slicer.app"`.
+`xattr -dr com.apple.quarantine "cuecut.app"`.
 
 ### Windows exe
 
 `crates/app/build.rs` uses the [`winresource`](https://crates.io/crates/winresource) crate
 to embed `app.ico` and version info (product name, description, version from
-`Cargo.toml`) into `riot-asset-slicer.exe`. It needs nothing extra beyond the MSVC
+`Cargo.toml`) into `cuecut.exe`. It needs nothing extra beyond the MSVC
 toolchain above. On other platforms `build.rs` does nothing.
 
 ### CI
@@ -153,5 +177,5 @@ toolchain above. On other platforms `build.rs` does nothing.
 CI (`.github/workflows/ci.yml`) runs fmt, clippy, tests and a release build on macOS and
 Windows. It uploads these artifacts:
 
-* `riot-asset-slicer-macos`: the zipped, unsigned `Riot Asset Slicer.app`.
-* `riot-asset-slicer-windows`: `riot-asset-slicer.exe` with the icon embedded.
+* `cuecut-macos`: the zipped, unsigned `cuecut.app`.
+* `cuecut-windows`: `cuecut.exe` with the icon embedded.

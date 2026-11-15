@@ -1,10 +1,36 @@
 //! Small shared building blocks.
-use crate::state::paths::PathDisplay;
+use crate::{assets, state::paths::PathDisplay};
 use gpui::{
-    div, prelude::*, px, AnyElement, App, Div, ElementId, FontWeight, SharedString, Stateful,
+    div, prelude::*, px, svg, AnyElement, App, Div, ElementId, FontWeight, SharedString, Stateful,
 };
 use gpui_component::{h_flex, tooltip::Tooltip, v_flex, ActiveTheme};
 use std::path::Path;
+
+/// The cuecut lockup: mark plus wordmark, in the current text colour.
+/// Proportions follow the brand sheet: wordmark ink is 57% of the mark's
+/// diameter, separated by 18%.
+pub fn lockup(mark: f32, cx: &App) -> Div {
+    let word_h = mark * 0.57;
+    let color = cx.theme().foreground;
+    h_flex()
+        .gap(px(mark * 0.18))
+        .items_center()
+        .child(
+            svg()
+                .path(assets::MARK)
+                .size(px(mark))
+                .flex_none()
+                .text_color(color),
+        )
+        .child(
+            svg()
+                .path(assets::WORDMARK)
+                .w(px(word_h * assets::WORDMARK_ASPECT))
+                .h(px(word_h))
+                .flex_none()
+                .text_color(color),
+        )
+}
 
 /// Titled card-like section.
 pub fn section(title: impl Into<SharedString>, cx: &App) -> Div {
@@ -78,13 +104,21 @@ pub fn cell(content: impl IntoElement, width: Option<f32>) -> Div {
 
 /// Header row from `(title, width)` pairs.
 pub fn header_row(cols: &[(&'static str, Option<f32>)], cx: &App) -> Div {
+    header_cells(
+        cols.iter().map(|(t, w)| cell(*t, *w).into_any_element()),
+        cx,
+    )
+}
+
+/// Header row from ready-made cells (e.g. right-aligned numeric titles).
+pub fn header_cells(cells: impl IntoIterator<Item = AnyElement>, cx: &App) -> Div {
     h_flex()
         .py_1()
         .text_xs()
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(cx.theme().table_head_foreground)
         .bg(cx.theme().table_head)
-        .children(cols.iter().map(|(t, w)| cell(*t, *w).into_any_element()))
+        .children(cells)
 }
 
 /// Data row with zebra striping and an optional highlight colour.

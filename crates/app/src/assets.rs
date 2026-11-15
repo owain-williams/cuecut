@@ -1,9 +1,14 @@
-//! Embedded assets served to GPUI (`img("brand/...")`).
+//! Embedded assets served to GPUI (`svg().path(...)`, `Icon::default().path(...)`).
 use gpui::{AssetSource, Result, SharedString};
 use std::borrow::Cow;
 
-pub const LOGOMARK_OFFWHITE: &str = "brand/logomark-offwhite.png";
-pub const LOGOMARK_BLACK: &str = "brand/logomark-black.png";
+/// cuecut brand artwork. Single-colour SVGs, tinted by the element's text colour.
+/// Regenerate the mark with `scripts/brand-mark.swift`, the wordmark with
+/// `scripts/wordmark.py`.
+pub const MARK: &str = "brand/mark.svg";
+pub const WORDMARK: &str = "brand/wordmark.svg";
+/// Width / height of the wordmark's viewBox (ink bounds).
+pub const WORDMARK_ASPECT: f32 = 3415. / 704.;
 
 /// Lucide icons (ISC licence) used by the results screen and checkboxes. Paths match
 /// `gpui_component::IconName` where one exists.
@@ -12,15 +17,16 @@ pub const ICON_OFF_TARGET: &str = "icons/circle-alert.svg";
 pub const ICON_CLIPPED: &str = "icons/triangle-alert.svg";
 pub const ICON_FAILED: &str = "icons/circle-x.svg";
 pub const ICON_FOLDER_OPEN: &str = "icons/folder-open.svg";
+pub const ICON_CLIPBOARD: &str = "icons/clipboard.svg";
 
-const FILES: [(&str, &[u8]); 8] = [
+const FILES: [(&str, &[u8]); 10] = [
     (
-        LOGOMARK_OFFWHITE,
-        include_bytes!("../../../assets/brand/001.1_RG_2021_LOGOMARK_OFFWHITE.png"),
+        MARK,
+        include_bytes!("../../../assets/brand/cuecut-mark.svg"),
     ),
     (
-        LOGOMARK_BLACK,
-        include_bytes!("../../../assets/brand/001.1_RG_2021_LOGOMARK_BLACK.png"),
+        WORDMARK,
+        include_bytes!("../../../assets/brand/cuecut-wordmark.svg"),
     ),
     (
         ICON_ON_TARGET,
@@ -41,6 +47,15 @@ const FILES: [(&str, &[u8]); 8] = [
     (
         ICON_FOLDER_OPEN,
         include_bytes!("../../../assets/icons/ui/folder-open.svg"),
+    ),
+    (
+        ICON_CLIPBOARD,
+        include_bytes!("../../../assets/icons/ui/clipboard.svg"),
+    ),
+    // `IconName::Plus`, on "Add asset".
+    (
+        "icons/plus.svg",
+        include_bytes!("../../../assets/icons/ui/plus.svg"),
     ),
     // gpui-component draws `IconName::Check` inside checked checkboxes (marker picker).
     (
@@ -73,22 +88,28 @@ mod tests {
     use super::*;
 
     #[test]
-    fn serves_embedded_pngs() {
-        for path in [LOGOMARK_OFFWHITE, LOGOMARK_BLACK] {
-            let bytes = Assets.load(path).unwrap().expect("asset present");
-            assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n");
-        }
+    fn serves_embedded_icons() {
         assert!(Assets.load("missing.png").unwrap().is_none());
         assert_eq!(Assets.list("brand/").unwrap().len(), 2);
+        for art in Assets.list("brand/").unwrap() {
+            let bytes = Assets.load(&art).unwrap().unwrap();
+            assert!(bytes.starts_with(b"<svg"), "{art}");
+        }
+        let bytes = Assets.load(WORDMARK).unwrap().unwrap();
+        let wordmark = std::str::from_utf8(&bytes).unwrap();
+        // WORDMARK_ASPECT must match the viewBox after a regenerate.
+        assert!(wordmark.contains(" 3415 704\""));
         for icon in Assets.list("icons/").unwrap() {
             let bytes = Assets.load(&icon).unwrap().unwrap();
             assert!(bytes.starts_with(b"<svg"), "{icon}");
         }
-        assert_eq!(Assets.list("icons/").unwrap().len(), 6);
+        assert_eq!(Assets.list("icons/").unwrap().len(), 8);
         use gpui_component::IconNamed;
-        assert!(Assets
-            .load(gpui_component::IconName::Check.path().as_ref())
-            .unwrap()
-            .is_some());
+        for icon in [
+            gpui_component::IconName::Check,
+            gpui_component::IconName::Plus,
+        ] {
+            assert!(Assets.load(icon.path().as_ref()).unwrap().is_some());
+        }
     }
 }

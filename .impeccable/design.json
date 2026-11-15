@@ -1,0 +1,490 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-15T21:07:47+00:00",
+  "title": "Design System: cuecut",
+  "extensions": {
+    "colorMeta": {
+      "ember": {
+        "role": "primary",
+        "displayName": "Ember",
+        "canonical": "oklch(57.6% 0.215 32.4)",
+        "tonalRamp": [
+          "#290000",
+          "#550000",
+          "#850000",
+          "#B70D00",
+          "#E04226",
+          "#FC775E",
+          "#FFA790",
+          "#FFD5C3"
+        ]
+      },
+      "ember-hover": {
+        "role": "primary",
+        "displayName": "Ember Hover",
+        "canonical": "oklch(53.7% 0.199 32.5)",
+        "tonalRamp": [
+          "#270000",
+          "#520000",
+          "#810300",
+          "#B21F00",
+          "#DA4A30",
+          "#F67C64",
+          "#FFAA95",
+          "#FFD7C6"
+        ]
+      },
+      "ember-active": {
+        "role": "primary",
+        "displayName": "Ember Active",
+        "canonical": "oklch(50.7% 0.188 32.6)",
+        "tonalRamp": [
+          "#260000",
+          "#500000",
+          "#7D0F00",
+          "#AE280E",
+          "#D65037",
+          "#F27F68",
+          "#FFAC98",
+          "#FFD9C8"
+        ]
+      },
+      "char": {
+        "role": "neutral",
+        "displayName": "Char",
+        "canonical": "oklch(17.2% 0.005 39.3)",
+        "tonalRamp": [
+          "#0C0B0A",
+          "#272424",
+          "#444140",
+          "#64605F",
+          "#858180",
+          "#A7A4A3",
+          "#CBC8C7",
+          "#F0EEED"
+        ]
+      },
+      "ash-cream": {
+        "role": "neutral",
+        "displayName": "Ash Cream",
+        "canonical": "oklch(94.2% 0.034 80.3)",
+        "tonalRamp": [
+          "#0F0A04",
+          "#2B2419",
+          "#494132",
+          "#6B604D",
+          "#8C816D",
+          "#AEA493",
+          "#D0C8BA",
+          "#F4EEE3"
+        ]
+      },
+      "deep-teal": {
+        "role": "secondary",
+        "displayName": "Deep Teal",
+        "canonical": "oklch(45.0% 0.066 186.5)",
+        "tonalRamp": [
+          "#000F0D",
+          "#062B28",
+          "#1C4B46",
+          "#346D67",
+          "#568E88",
+          "#81B0AA",
+          "#ACD2CD",
+          "#D8F6F2"
+        ]
+      },
+      "deep-teal-dark": {
+        "role": "secondary",
+        "displayName": "Deep Teal (dark mode)",
+        "canonical": "oklch(71.1% 0.084 184.5)",
+        "tonalRamp": [
+          "#00100D",
+          "#002D28",
+          "#044D46",
+          "#1D6F67",
+          "#459288",
+          "#75B3AA",
+          "#A3D5CD",
+          "#D2F8F2"
+        ]
+      },
+      "amber-glow": {
+        "role": "secondary",
+        "displayName": "Amber Glow",
+        "canonical": "oklch(52.5% 0.120 62.7)",
+        "tonalRamp": [
+          "#1B0400",
+          "#3E1A00",
+          "#643400",
+          "#8D5004",
+          "#B17233",
+          "#CF9866",
+          "#EDBF96",
+          "#FFE7C7"
+        ]
+      },
+      "amber-glow-dark": {
+        "role": "secondary",
+        "displayName": "Amber Glow (dark mode)",
+        "canonical": "oklch(74.5% 0.156 65.5)",
+        "tonalRamp": [
+          "#1E0100",
+          "#431500",
+          "#6B2F00",
+          "#964A00",
+          "#BB6D00",
+          "#D9944B",
+          "#F5BC84",
+          "#FFE5BA"
+        ]
+      },
+      "cinder-crimson": {
+        "role": "tertiary",
+        "displayName": "Cinder Crimson",
+        "canonical": "oklch(45.5% 0.171 13.7)",
+        "tonalRamp": [
+          "#240003",
+          "#4C0015",
+          "#78152C",
+          "#A82D46",
+          "#CF5266",
+          "#EC808C",
+          "#FFACB4",
+          "#FFD9DE"
+        ]
+      },
+      "cinder-crimson-hover": {
+        "role": "tertiary",
+        "displayName": "Cinder Crimson Hover",
+        "canonical": "oklch(41.0% 0.150 10.3)",
+        "tonalRamp": [
+          "#210005",
+          "#48071A",
+          "#721F33",
+          "#A0374F",
+          "#C65A6F",
+          "#E38594",
+          "#FFB0BB",
+          "#FFDBE3"
+        ]
+      },
+      "cinder-crimson-dark": {
+        "role": "tertiary",
+        "displayName": "Cinder Crimson (dark mode)",
+        "canonical": "oklch(71.9% 0.169 13.4)",
+        "tonalRamp": [
+          "#230003",
+          "#4C0015",
+          "#78162D",
+          "#A72E46",
+          "#CE5366",
+          "#EB808D",
+          "#FFACB5",
+          "#FFD9DF"
+        ]
+      },
+      "paper": {
+        "role": "neutral",
+        "displayName": "Paper",
+        "canonical": "oklch(100.0% 0.000 89.9)",
+        "tonalRamp": [
+          "#0B0B0B",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#A5A5A5",
+          "#C9C9C9",
+          "#EEEEEE"
+        ]
+      },
+      "ash": {
+        "role": "neutral",
+        "displayName": "Ash",
+        "canonical": "oklch(97.0% 0.001 106.4)",
+        "tonalRamp": [
+          "#0B0B0B",
+          "#252525",
+          "#424241",
+          "#616160",
+          "#828281",
+          "#A5A5A4",
+          "#C9C9C8",
+          "#EEEEEE"
+        ]
+      },
+      "smoke": {
+        "role": "neutral",
+        "displayName": "Smoke",
+        "canonical": "oklch(46.8% 0.008 53.3)",
+        "tonalRamp": [
+          "#0D0B0A",
+          "#272423",
+          "#45413F",
+          "#65605D",
+          "#86817E",
+          "#A8A4A1",
+          "#CCC8C6",
+          "#F1EEEC"
+        ]
+      },
+      "hairline": {
+        "role": "neutral",
+        "displayName": "Hairline",
+        "canonical": "oklch(92.2% 0.000 89.9)",
+        "tonalRamp": [
+          "#0B0B0B",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#A5A5A5",
+          "#C9C9C9",
+          "#EEEEEE"
+        ]
+      },
+      "charcoal": {
+        "role": "neutral",
+        "displayName": "Charcoal",
+        "canonical": "oklch(18.5% 0.003 17.5)",
+        "tonalRamp": [
+          "#0C0B0B",
+          "#262525",
+          "#434141",
+          "#636060",
+          "#848282",
+          "#A6A4A4",
+          "#CAC8C8",
+          "#EFEEEE"
+        ]
+      },
+      "soot": {
+        "role": "neutral",
+        "displayName": "Soot",
+        "canonical": "oklch(15.7% 0.003 17.5)",
+        "tonalRamp": [
+          "#0C0B0B",
+          "#262525",
+          "#434141",
+          "#636060",
+          "#848181",
+          "#A7A4A4",
+          "#CAC8C8",
+          "#EFEEEE"
+        ]
+      },
+      "bone": {
+        "role": "neutral",
+        "displayName": "Bone",
+        "canonical": "oklch(96.5% 0.003 67.8)",
+        "tonalRamp": [
+          "#0C0B0A",
+          "#262524",
+          "#434240",
+          "#62615F",
+          "#848280",
+          "#A6A5A3",
+          "#CAC9C8",
+          "#EFEEED"
+        ]
+      },
+      "pale-smoke": {
+        "role": "neutral",
+        "displayName": "Pale Smoke",
+        "canonical": "oklch(71.6% 0.009 56.3)",
+        "tonalRamp": [
+          "#0D0B09",
+          "#272422",
+          "#45413E",
+          "#65605D",
+          "#86817E",
+          "#A9A4A1",
+          "#CCC8C6",
+          "#F1EEEC"
+        ]
+      },
+      "hairline-dark": {
+        "role": "neutral",
+        "displayName": "Hairline Dark",
+        "canonical": "oklch(26.9% 0.000 89.9)",
+        "tonalRamp": [
+          "#0B0B0B",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#A5A5A5",
+          "#C9C9C9",
+          "#EEEEEE"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "The one-line result on the results screen."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Section titles and the sidebar Projects heading."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Values, table cells, list items, help text, button labels."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Field labels, asset counts, inline validation."
+      },
+      "numeric": {
+        "displayName": "Numeric",
+        "purpose": "Every comparable number: LUFS, dB, lengths, marker times, indexes."
+      }
+    },
+    "shadows": [
+      {
+        "name": "picked-up",
+        "value": "0 10px 15px -3px rgba(0,0,0,0.1), 0 4px 6px -4px rgba(0,0,0,0.1)",
+        "purpose": "Drag ghost while reordering assets (gpui shadow_lg). The only shadow in the system."
+      }
+    ],
+    "motion": [],
+    "breakpoints": []
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The one filled button per screen: Process once it can run, Done on results.",
+      "html": "<button class=\"ds-btn-primary\">Process</button>",
+      "css": ".ds-btn-primary { font: 14px/1.4 -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif; background: #DB2A02; color: #FFFFFF; border: 0; border-radius: 6px; padding: 4px 12px; cursor: pointer; } .ds-btn-primary:hover { background: #C72602; } .ds-btn-primary:active { background: #B82302; } .ds-btn-primary:focus-visible { outline: 2px solid #DB2A02; outline-offset: 2px; } .ds-btn-primary:disabled { opacity: 0.5; cursor: default; }"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Everyday actions: New, Save, Duplicate, Choose…, Add asset, Use suggestion, Cancel.",
+      "html": "<button class=\"ds-btn-secondary\">Choose…</button>",
+      "css": ".ds-btn-secondary { font: 14px/1.4 -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif; background: #F5F5F4; color: #120F0E; border: 0; border-radius: 6px; padding: 4px 12px; cursor: pointer; } .ds-btn-secondary:hover { background: #F0F0F0; } .ds-btn-secondary:focus-visible { outline: 2px solid #DB2A02; outline-offset: 2px; }"
+    },
+    {
+      "name": "Ghost Button",
+      "kind": "button",
+      "refersTo": "button-ghost",
+      "description": "Low-emphasis actions: Check all, Uncheck all, Paste list, Keyboard shortcuts.",
+      "html": "<button class=\"ds-btn-ghost\">Check all</button>",
+      "css": ".ds-btn-ghost { font: 14px/1.4 -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif; background: transparent; color: #120F0E; border: 0; border-radius: 6px; padding: 4px 12px; cursor: pointer; } .ds-btn-ghost:hover { background: #F5F5F5; } .ds-btn-ghost:focus-visible { outline: 2px solid #DB2A02; outline-offset: 2px; }"
+    },
+    {
+      "name": "Danger Button (outlined)",
+      "kind": "button",
+      "refersTo": "button-danger-outline",
+      "description": "Destructive actions, always outlined: Delete…, Remove.",
+      "html": "<button class=\"ds-btn-danger\">Delete…</button>",
+      "css": ".ds-btn-danger { font: 14px/1.4 -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif; background: transparent; color: #9F1239; border: 1px solid #9F1239; border-radius: 6px; padding: 3px 11px; cursor: pointer; } .ds-btn-danger:hover { color: #881337; border-color: #881337; background: rgba(159,18,57,0.06); } .ds-btn-danger:focus-visible { outline: 2px solid #DB2A02; outline-offset: 2px; }"
+    },
+    {
+      "name": "Text Field",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Labelled input with inline validation.",
+      "html": "<label class=\"ds-field\"><span class=\"ds-field-label\">Asset prefix</span><input class=\"ds-input\" value=\"mus_scc_skin0\"><span class=\"ds-field-error\">Use only characters allowed in file names.</span></label>",
+      "css": ".ds-field { display: flex; flex-direction: column; gap: 4px; font: 14px/1.4 -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif; } .ds-field-label { font-size: 12px; color: #5E5956; } .ds-input { font: 14px/1.4 -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif; color: #120F0E; background: #FFFFFF; border: 1px solid #E5E5E5; border-radius: 6px; padding: 6px 10px; outline: none; caret-color: #120F0E; } .ds-input:focus { border-color: #DB2A02; box-shadow: 0 0 0 1px #DB2A02; } .ds-input::selection { background: rgba(219,42,2,0.3); } .ds-field-error { font-size: 12px; color: #9F1239; }"
+    },
+    {
+      "name": "Project List",
+      "kind": "nav",
+      "refersTo": "list-item-selected",
+      "description": "Sidebar project list; selected row in Ember.",
+      "html": "<nav class=\"ds-list\"><div class=\"ds-list-item ds-selected\"><div>Yorick</div><div class=\"ds-list-meta\">3 assets</div></div><div class=\"ds-list-item\"><div>Field recordings</div><div class=\"ds-list-meta\">12 assets</div></div></nav>",
+      "css": ".ds-list { font: 14px/1.4 -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif; background: #F5F5F4; padding: 8px; width: 244px; display: flex; flex-direction: column; gap: 4px; color: #120F0E; } .ds-list-item { padding: 8px 12px; border: 1px solid transparent; border-radius: 6px; cursor: pointer; } .ds-list-item:hover { background: #EDEDEC; } .ds-list-item.ds-selected { border-color: #DB2A02; background: rgba(219,42,2,0.12); } .ds-list-meta { font-size: 12px; color: #5E5956; }"
+    },
+    {
+      "name": "Section",
+      "kind": "card",
+      "refersTo": "section",
+      "description": "Bordered, flat container for each editor area.",
+      "html": "<section class=\"ds-section\"><h3 class=\"ds-section-title\">Process</h3><p class=\"ds-section-body\">Choose a MIDI file and a WAV file to process.</p></section>",
+      "css": ".ds-section { font: 14px/1.4 -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif; border: 1px solid #E5E5E5; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 8px; background: #FFFFFF; color: #120F0E; } .ds-section-title { margin: 0; font-size: 14px; font-weight: 600; } .ds-section-body { margin: 0; color: #5E5956; }"
+    },
+    {
+      "name": "Deviation Meter",
+      "kind": "custom",
+      "refersTo": "deviation-meter",
+      "description": "Signature instrument: measured LUFS against target ±3 LU, with the ±0.5 LU tolerance band.",
+      "html": "<div class=\"ds-meter-row\"><span class=\"ds-num\">-14.2</span><div class=\"ds-meter\"><div class=\"ds-meter-track\"></div><div class=\"ds-meter-band\"></div><div class=\"ds-meter-tick\"></div><div class=\"ds-meter-dot\"></div></div><span class=\"ds-num ds-teal\">+0.2</span></div>",
+      "css": ".ds-meter-row { font: 14px/1.4 -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif; display: flex; align-items: center; gap: 8px; color: #120F0E; font-variant-numeric: tabular-nums; } .ds-meter { position: relative; width: 72px; height: 12px; } .ds-meter-track { position: absolute; left: 0; right: 0; top: 5.5px; height: 1px; background: #E5E5E5; } .ds-meter-band { position: absolute; top: 0; bottom: 0; left: 30px; width: 12px; border-radius: 2px; background: rgba(32,97,91,0.3); } .ds-meter-tick { position: absolute; top: 0; bottom: 0; left: 35.5px; width: 1px; background: #5E5956; } .ds-meter-dot { position: absolute; top: 2px; left: 34.4px; width: 8px; height: 8px; border-radius: 9999px; background: #20615B; box-shadow: 0 0 0 1px #FFFFFF; } .ds-teal { color: #20615B; }"
+    },
+    {
+      "name": "Status Label",
+      "kind": "chip",
+      "refersTo": "status-label",
+      "description": "Icon + word + colour for each result status.",
+      "html": "<div class=\"ds-status-row\"><span class=\"ds-status ds-ok\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"m9 12 2 2 4-4\"/></svg>On target</span><span class=\"ds-status ds-warn\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3\"/><path d=\"M12 9v4\"/><path d=\"M12 17h.01\"/></svg>Clipped</span><span class=\"ds-status ds-fail\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"m15 9-6 6\"/><path d=\"m9 9 6 6\"/></svg>Failed</span></div>",
+      "css": ".ds-status-row { font: 14px/1.4 -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif; display: flex; gap: 16px; } .ds-status { display: inline-flex; align-items: center; gap: 6px; } .ds-ok { color: #20615B; } .ds-warn { color: #9A5800; } .ds-fail { color: #9F1239; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Cutting Room",
+    "overview": "**Creative North Star: \"The Cutting Room\"**\n\ncuecut is an editor's bench at the end of a session. The room is quiet and neutral: plain white (light) or near-black charcoal (dark) surfaces, hairline borders, the operating system's own type. In that quiet there is one hot blade, Ember, and it only appears where a decision is made: Process (once it can run), Done on the results screen, the selected project, the focus ring, the progress bar. Everything else stays out of the way so the designer's files, names and loudness readings carry the screen.\n\nControls are precise and quiet: small, dense, native-feeling. The app is used many times a day by people processing batches, so density and scanability beat expression, and numbers are set in tabular figures so columns of LUFS and dB line up digit for digit. Colour beyond Ember is reserved for meaning: Deep Teal says a file is on target, Amber Glow says it is off target or clipped, Cinder Crimson says something failed or will be destroyed.\n\nThe brand lives in exact details rather than decoration: the cuecut lockup at the top of the sidebar, a faded mark in the empty state, the app icon. The brand sheet's warm cream belongs to the icon, not the working surfaces.",
+    "keyCharacteristics": [
+      "Neutral, flat surfaces with hairline borders; no warm tints, no decorative gradients.",
+      "One action colour (Ember), used sparingly and always for the decisive action.",
+      "Status colours carry meaning only; they never decorate.",
+      "System UI type at three sizes, tabular figures for every number.",
+      "Native density: small buttons, 6px corners, 4px spacing grid."
+    ],
+    "rules": [
+      {
+        "name": "The One Blade Rule",
+        "body": "Ember is the only colour that means \"do this\", and each screen has at most one filled Ember button: the next decisive action. In the editor that is Process, and it only fills once it can run (a disabled filled button reads as a muddy enabled one); when the project has no assets yet, \"Create N assets from checked markers\" takes the blade instead. On the results screen it is Done. New and Save are secondary.",
+        "section": "colors"
+      },
+      {
+        "name": "The Signal-Only Rule",
+        "body": "Teal, amber and crimson appear only when they report a state (on target, warning, failure). They are never used for decoration, headers or brand moments.",
+        "section": "colors"
+      },
+      {
+        "name": "The Opposite-Red Rule",
+        "body": "Danger is crimson, never orange-red, and danger buttons are always outlined. A destructive control must never look like the primary action.",
+        "section": "colors"
+      },
+      {
+        "name": "The Tabular Rule",
+        "body": "Any number a designer might compare across rows uses tabular figures and right alignment. Loudness values that jiggle between rows look untrustworthy.",
+        "section": "typography"
+      },
+      {
+        "name": "The No-Costume Rule",
+        "body": "No monospace, no display face, no all-caps labels in the UI. The wordmark is the only branded lettering.",
+        "section": "typography"
+      },
+      {
+        "name": "The Picked-Up Rule",
+        "body": "A shadow means \"this is in your hand\". Only the drag ghost casts one; resting surfaces never do.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "**Do** give each screen at most one filled Ember button, and make it the next decisive action (Process once it can run, Done on results).",
+      "**Do** set every comparable number in tabular figures, right-aligned (the `widgets::tabular` helper).",
+      "**Do** take colours from `crates/app/src/theme.rs` (`LIGHT` / `DARK` palettes) and keep the contrast tests passing (≥4.5:1 for text, including text on tinted rows).",
+      "**Do** report status with icon plus word plus colour, never colour alone.",
+      "**Do** keep surfaces neutral and flat: 1px Hairline borders, 6px corners.",
+      "**Do** regenerate brand artwork from `scripts/brand-mark.swift` and `scripts/wordmark.py` rather than editing the SVGs."
+    ],
+    "donts": [
+      "**Don't** fill a danger button. Destructive actions are always Cinder Crimson outlines.",
+      "**Don't** use orange-red for errors or crimson for actions; the two reds stay on opposite sides.",
+      "**Don't** tint working surfaces cream or beige; Ash Cream is for the app icon only.",
+      "**Don't** add shadows to resting surfaces; only the drag ghost is lifted.",
+      "**Don't** introduce a display or monospace typeface in the UI, or set labels in all caps.",
+      "**Don't** use teal, amber or crimson decoratively, or for confirmations that aren't loudness status (\"Saved.\" and a valid marker selection are plain text).",
+      "**Don't** add a big brand moment (oversized mark, tagline banner, \"///\" ornaments) to working screens; the brand stays in the sidebar lockup, the faded empty-state mark and the icon.",
+      "**Don't** use any Riot Games names, colours, logos or other IP."
+    ]
+  }
+}

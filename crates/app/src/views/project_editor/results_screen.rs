@@ -4,7 +4,8 @@ use super::{ProjectEditor, RESULTS_CONTEXT};
 use crate::{
     assets,
     state::process::{
-        deviation, result_rows, ResultCounts, ResultRow, ResultStatus, ON_TARGET_TOLERANCE_LU,
+        deviation, problems_first, result_rows, ResultCounts, ResultRow, ResultStatus, Verdict,
+        ON_TARGET_TOLERANCE_LU,
     },
     theme,
     views::widgets::{self, tabular},
@@ -135,7 +136,7 @@ impl ProjectEditor {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let rows = result_rows(report);
-        let counts = ResultCounts::of(&rows);
+        let counts = ResultCounts::of_report(report, &rows);
         let output_dir = self.project.output_dir().to_path_buf();
 
         let count_items = [
@@ -153,72 +154,86 @@ impl ProjectEditor {
                 .items_center()
                 .child(status_icon(icon, color))
                 .child(tabular(div().font_weight(FontWeight::MEDIUM)).child(format!("{n} {label}")))
-        });
+        })
+        .collect::<Vec<_>>();
+        let headline = self.render_headline(&counts, cx);
 
-        let header = v_flex()
-            .flex_none()
-            .px_6()
-            .pt_6()
-            .pb_4()
-            .gap_3()
-            .border_b_1()
-            .border_color(cx.theme().border)
-            .child(
-                h_flex()
-                    .gap_4()
-                    .items_start()
-                    .justify_between()
-                    .child(
-                        v_flex()
-                            .min_w_0()
-                            .gap_1()
-                            .child(
-                                div()
-                                    .text_2xl()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(counts.headline()),
-                            )
-                            .child(widgets::path_label(
-                                "results-output-dir",
-                                Some(&output_dir),
-                                "",
-                                cx,
-                            )),
-                    )
-                    .child(
-                        h_flex()
-                            .flex_none()
-                            .gap_2()
-                            .child(
-                                Button::new("results-reveal")
-                                    .outline()
-                                    .icon(Icon::default().path(assets::ICON_FOLDER_OPEN))
-                                    .label(REVEAL_LABEL)
-                                    .tooltip(output_dir.display().to_string())
+        let header =
+            v_flex()
+                .flex_none()
+                .px_6()
+                .pt_6()
+                .pb_4()
+                .gap_3()
+                .border_b_1()
+                .border_color(cx.theme().border)
+                .child(
+                    h_flex()
+                        .gap_4()
+                        .items_start()
+                        .justify_between()
+                        .child(v_flex().min_w_0().gap_1().child(headline).child(
+                            widgets::path_label("results-output-dir", Some(&output_dir), "", cx),
+                        ))
+                        .child(
+                            h_flex()
+                                .flex_none()
+                                .gap_2()
+                                .child(
+                                    Button::new("results-reveal")
+                                        .outline()
+                                        .icon(Icon::default().path(assets::ICON_FOLDER_OPEN))
+                                        .label(REVEAL_LABEL)
+                                        .tooltip(output_dir.display().to_string())
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            cx.reveal_path(this.project.output_dir())
+                                        })),
+                                )
+                                .child(
+                                    Button::new("results-done")
+                                        .primary()
+                                        .label("Done")
+                                        .tooltip("Back to the project (Esc)")
+                                        .on_click(
+                                            cx.listener(|this, _, _, cx| this.close_results(cx)),
+                                        ),
+                                ),
+                        ),
+                )
+                .child(
+                    h_flex()
+                        .gap_5()
+                        .items_center()
+                        .text_sm()
+                        .children(count_items)
+                        .when(counts.problems() > 0 && counts.on_target > 0, |d| {
+                            let label = if self.results_problems_first {
+                                "Show in asset order"
+                            } else {
+                                "Show problems first"
+                            };
+                            d.child(
+                                Button::new("results-order")
+                                    .small()
+                                    .ghost()
+                                    .label(label)
                                     .on_click(cx.listener(|this, _, _, cx| {
-                                        cx.reveal_path(this.project.output_dir())
+                                        this.results_problems_first = !this.results_problems_first;
+                                        cx.notify();
                                     })),
                             )
-                            .child(
-                                Button::new("results-done")
-                                    .primary()
-                                    .label("Done")
-                                    .tooltip("Back to the project (Esc)")
-                                    .on_click(cx.listener(|this, _, _, cx| this.close_results(cx))),
-                            ),
-                    ),
-            )
-            .child(h_flex().gap_5().text_sm().children(count_items))
-            .child(
-                widgets::muted(
-                    format!(
+                        }),
+                )
+                .child(
+                    widgets::muted(
+                        format!(
                     "Measured by reading each written file back from disk (EBU R128 integrated \
                      loudness). On target means within ±{ON_TARGET_TOLERANCE_LU} LU."
                 ),
-                    cx,
-                )
-                .text_xs(),
-            );
+                        cx,
+                    )
+                    .text_xs(),
+                );
 
         let head = h_flex()
             .py_1p5()
@@ -230,10 +245,15 @@ impl ProjectEditor {
             .border_color(cx.theme().border)
             .children((0..COLS.len()).map(|i| col(i, COLS[i].0)));
 
-        let body = rows
-            .iter()
+        let order: Vec<usize> = if self.results_problems_first {
+            problems_first(&rows)
+        } else {
+            (0..rows.len()).collect()
+        };
+        let body = order
+            .into_iter()
             .enumerate()
-            .map(|(i, r)| self.render_result_row(i, r, cx))
+            .map(|(pos, i)| self.render_result_row(pos, &rows[i], cx))
             .collect::<Vec<_>>();
 
         let table = div()
@@ -262,6 +282,36 @@ impl ProjectEditor {
             .child(header)
             .child(table)
             .into_any_element()
+    }
+
+    /// "12 files written · all on target" / "200 files written · 40 need attention":
+    /// the outcome sits in the headline itself, coloured only where it reports a problem.
+    fn render_headline(&self, counts: &ResultCounts, cx: &mut Context<Self>) -> Div {
+        let t = cx.theme();
+        let verdict = counts.verdict().map(|v| {
+            let color = match v {
+                Verdict::AllOnTarget => t.success,
+                Verdict::NeedAttention { failed: true, .. } => t.danger,
+                Verdict::NeedAttention { failed: false, .. } => t.warning,
+            };
+            (v.text(), color)
+        });
+        let sep = t.muted_foreground;
+        tabular(
+            h_flex()
+                .flex_wrap()
+                .items_baseline()
+                .gap_x_2()
+                .text_2xl()
+                .font_weight(FontWeight::SEMIBOLD),
+        )
+        .child(counts.headline())
+        .children(verdict.map(|(text, color)| {
+            h_flex()
+                .gap_x_2()
+                .child(div().text_color(sep).child("·"))
+                .child(div().text_color(color).child(text))
+        }))
     }
 
     fn render_result_row(&self, i: usize, r: &ResultRow, cx: &mut Context<Self>) -> AnyElement {

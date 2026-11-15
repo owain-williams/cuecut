@@ -11,8 +11,10 @@ mod process_panel;
 mod results_screen;
 
 use crate::{
+    actions::CancelProcess,
     services::Services,
     state::{
+        asset_list::parse_asset_list,
         format, paths,
         preview::{MarkerPicker, MarkerPreview},
         process::{overwrite_warning, RunStatus},
@@ -22,28 +24,42 @@ use crate::{
 use domain::{AssetId, AssetName, AssetPrefix, Lufs, Project, ProjectName};
 use futures::StreamExt;
 use gpui::{
-    div, prelude::*, Context, Entity, EventEmitter, FocusHandle, PathPromptOptions, PromptLevel,
-    Subscription, Task, Window,
+    div, prelude::*, Context, Entity, EventEmitter, ExternalPaths, FocusHandle, PathPromptOptions,
+    PromptLevel, ScrollHandle, Subscription, Task, Window,
 };
 use gpui_component::{
     input::{InputEvent, InputState},
     v_flex,
 };
-use std::path::PathBuf;
+use std::{
+    path::PathBuf,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
+};
 
 gpui::actions!(process_results, [CloseResults]);
+gpui::actions!(project_editor, [AddAsset]);
 
 /// Key context of the results screen shown after processing.
 const RESULTS_CONTEXT: &str = "ProcessResults";
+/// Key context of the whole editor (focus anywhere inside it).
+const EDITOR_CONTEXT: &str = "ProjectEditor";
 
 pub fn bind_keys(cx: &mut gpui::App) {
-    cx.bind_keys([gpui::KeyBinding::new(
-        "escape",
-        CloseResults,
-        Some(RESULTS_CONTEXT),
-    )]);
+    cx.bind_keys([
+        gpui::KeyBinding::new("escape", CloseResults, Some(RESULTS_CONTEXT)),
+        // Text fields keep Esc for themselves (their context is more specific).
+        gpui::KeyBinding::new("escape", CancelProcess, Some(EDITOR_CONTEXT)),
+        gpui::KeyBinding::new("secondary-shift-n", AddAsset, Some(EDITOR_CONTEXT)),
+    ]);
     asset_table::bind_keys(cx);
+    marker_picker::bind_keys(cx);
 }
+
+/// Most skipped lines spelled out after a paste before "and N more".
+const PASTE_ERRORS_SHOWN: usize = 3;
 
 /// Default target for newly added assets.
 const DEFAULT_TARGET_LUFS: f64 = -16.0;
@@ -95,7 +111,7 @@ pub struct ProjectEditor {
     /// Markers of the loaded MIDI and which of them the user checked (session only).
     preview: Option<MarkerPreview>,
     preview_loading: bool,
-    /// The secondary "add assets from selected markers" offer is expanded.
+    /// The secondary "add assets from checked markers" offer is expanded.
     create_offer_open: bool,
     /// Why creating assets from the selection failed.
     create_error: Option<String>,
@@ -105,6 +121,24 @@ pub struct ProjectEditor {
     /// Focus moves here when the results screen opens, so Esc closes it.
     results_focus: FocusHandle,
     focus_results: bool,
+    /// The results table lists off-target, clipped and failed files first.
+    results_problems_first: bool,
+
+    /// Root of the editor; focus returns here when the results screen closes.
+    focus: FocusHandle,
+    focus_root: bool,
+    /// Set to stop a running process before its next file.
+    cancel: Option<Arc<AtomicBool>>,
+    /// A dropped or chosen file that is neither MIDI nor WAV.
+    drop_error: Option<String>,
+    /// Outcome of the last "Paste list" (shown under the asset table).
+    table_notice: Option<String>,
+    /// Keyboard cursor in the marker list (row index) and its scroll position.
+    marker_focus: FocusHandle,
+    /// Whether the marker list had focus at the start of this frame.
+    marker_list_focused: bool,
+    marker_cursor: Option<usize>,
+    marker_scroll: ScrollHandle,
 
     _subs: Vec<Subscription>,
     _preview_task: Option<Task<()>>,
@@ -127,7 +161,7 @@ impl ProjectEditor {
         });
         let prefix_input = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("e.g. VO_Ahri (optional)")
+                .placeholder("e.g. VO_Guide (optional)")
                 .default_value(project.asset_prefix().as_str().to_string())
         });
         let subs = vec![
@@ -193,6 +227,16 @@ impl ProjectEditor {
             results_open: false,
             results_focus: cx.focus_handle(),
             focus_results: false,
+            results_problems_first: true,
+            focus: cx.focus_handle(),
+            focus_root: false,
+            cancel: None,
+            drop_error: None,
+            table_notice: None,
+            marker_focus: cx.focus_handle().tab_stop(true),
+            marker_list_focused: false,
+            marker_cursor: None,
+            marker_scroll: ScrollHandle::new(),
             _subs: subs,
             _preview_task: None,
             _process_task: None,
@@ -208,6 +252,11 @@ impl ProjectEditor {
 
     pub fn project_name(&self) -> String {
         self.project.name().as_str().to_string()
+    }
+
+    /// Put the text cursor in the project name (after New / Duplicate).
+    pub fn focus_name(&self, window: &mut Window, cx: &mut Context<Self>) {
+        self.name_input.update(cx, |s, cx| s.focus(window, cx));
     }
 
     fn mark_dirty(&mut self) {
@@ -315,12 +364,70 @@ impl ProjectEditor {
             .find_map(|name| self.project.add_asset(name, target).ok());
         self.table_error = match result {
             Some(_) => None,
-            None => Some("Could not find a free asset name".into()),
+            None => Some(
+                "Could not add an asset: the names asset_01 to asset_999 are all taken. Rename some assets first."
+                    .into(),
+            ),
         };
+        self.table_notice = None;
+        self.after_structure_change(window, cx);
+        // Ready to type the real name straight away.
+        if let Some(row) = self.rows.last() {
+            row.name.update(cx, |s, cx| s.focus(window, cx));
+        }
+    }
+
+    /// Append one asset per clipboard line (`name`, or `name<Tab>LUFS`).
+    fn paste_assets(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let text = cx
+            .read_from_clipboard()
+            .and_then(|c| c.text())
+            .unwrap_or_default();
+        let items = parse_asset_list(&text);
+        if items.is_empty() {
+            self.table_notice = None;
+            self.table_error = Some(
+                "The clipboard has no asset names. Copy one name per line (optionally a tab and a target LUFS), then paste again."
+                    .into(),
+            );
+            cx.notify();
+            return;
+        }
+        let mut added = 0;
+        let mut skipped = Vec::new();
+        for item in items {
+            let target = item.target.unwrap_or(DEFAULT_TARGET_LUFS);
+            let result = AssetName::new(item.name.as_str())
+                .and_then(|n| Lufs::new(target).and_then(|l| self.project.add_asset(n, l)));
+            match result {
+                Ok(_) => added += 1,
+                Err(e) => skipped.push(format!("line {}: {e}", item.line)),
+            }
+        }
+        self.table_notice = (added > 0).then(|| {
+            format!(
+                "Added {added} asset{} from the clipboard.",
+                if added == 1 { "" } else { "s" }
+            )
+        });
+        self.table_error = (!skipped.is_empty()).then(|| {
+            let more = skipped.len().saturating_sub(PASTE_ERRORS_SHOWN);
+            let mut msg = format!(
+                "Skipped {} line{}. ",
+                skipped.len(),
+                if skipped.len() == 1 { "" } else { "s" }
+            );
+            msg.push_str(&skipped[..skipped.len().min(PASTE_ERRORS_SHOWN)].join(" "));
+            if more > 0 {
+                msg.push_str(&format!(" …and {more} more."));
+            }
+            msg
+        });
         self.after_structure_change(window, cx);
     }
 
     fn remove_asset(&mut self, id: AssetId, window: &mut Window, cx: &mut Context<Self>) {
+        self.table_notice = None;
         self.table_error = self.project.remove_asset(id).err().map(|e| e.to_string());
         self.after_structure_change(window, cx);
     }
@@ -363,7 +470,9 @@ impl ProjectEditor {
                     true
                 }
                 Err(e) => {
-                    self.status = Some(Err(format!("Save failed: {e}")));
+                    self.status = Some(Err(format!(
+                        "Could not save: {e}. Check that the projects folder is writable, then save again."
+                    )));
                     false
                 }
             }
@@ -408,23 +517,75 @@ impl ProjectEditor {
                     cx.notify();
                     return;
                 }
-                if this.pick_error.as_ref().is_some_and(|(t, _)| *t == target) {
-                    this.pick_error = None;
-                }
-                match target {
-                    PickTarget::OutputDir => {
-                        this.project.set_output_dir(path);
-                        this.mark_dirty();
-                    }
-                    PickTarget::Midi => {
-                        this.midi_path = Some(path);
-                        this.load_preview(cx);
-                    }
-                    PickTarget::Wav => this.wav_path = Some(path),
-                }
-                cx.notify();
+                this.apply_path(target, path, cx);
             })
             .ok();
+        })
+        .detach();
+    }
+
+    /// Use `path` for `target` (already checked to be the right kind of file).
+    fn apply_path(&mut self, target: PickTarget, path: PathBuf, cx: &mut Context<Self>) {
+        if self.pick_error.as_ref().is_some_and(|(t, _)| *t == target) {
+            self.pick_error = None;
+        }
+        match target {
+            PickTarget::OutputDir => {
+                self.project.set_output_dir(path);
+                self.mark_dirty();
+            }
+            PickTarget::Midi => {
+                self.midi_path = Some(path);
+                self.load_preview(cx);
+            }
+            PickTarget::Wav => self.wav_path = Some(path),
+        }
+        cx.notify();
+    }
+
+    /// Dropped or multi-chosen files: `.mid`/`.midi` become the MIDI, `.wav`/`.wave`
+    /// the WAV. Anything else is named in an error and ignored.
+    fn accept_paths(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
+        if self.run.is_running() {
+            return;
+        }
+        let mut rejected = Vec::new();
+        for path in paths {
+            if paths::has_extension(&path, &paths::MIDI_EXTENSIONS) {
+                self.apply_path(PickTarget::Midi, path, cx);
+            } else if paths::has_extension(&path, &paths::WAV_EXTENSIONS) {
+                self.apply_path(PickTarget::Wav, path, cx);
+            } else {
+                rejected.push(format!("\"{}\"", paths::PathDisplay::new(&path).name));
+            }
+        }
+        self.drop_error = (!rejected.is_empty()).then(|| {
+            format!(
+                "{} {} not a MIDI or WAV file. Use .mid or .midi for markers and .wav for audio.",
+                rejected.join(", "),
+                if rejected.len() == 1 { "is" } else { "are" }
+            )
+        });
+        cx.notify();
+    }
+
+    /// ⌘O / Ctrl+O: one dialog for both inputs; files are sorted by extension.
+    pub fn choose_inputs(&mut self, cx: &mut Context<Self>) {
+        if self.run.is_running() || self.results_open {
+            return;
+        }
+        let rx = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: true,
+            prompt: Some("Choose MIDI and WAV".into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(paths))) = rx.await else {
+                return;
+            };
+            this.update(cx, |this, cx| this.accept_paths(paths, cx))
+                .ok();
         })
         .detach();
     }
@@ -449,6 +610,7 @@ impl ProjectEditor {
                     this.project.assets(),
                 ));
                 this.preview_loading = false;
+                this.marker_cursor = None;
                 this.create_offer_open = false;
                 this.create_error = None;
                 cx.notify();
@@ -475,7 +637,35 @@ impl ProjectEditor {
     }
 
     fn toggle_marker(&mut self, index: usize, cx: &mut Context<Self>) {
+        self.marker_cursor = Some(index);
         self.edit_selection(cx, |p| p.toggle(index));
+    }
+
+    /// ↑ / ↓ in the marker list: move the keyboard cursor and keep it in view.
+    fn move_marker_cursor(&mut self, delta: isize, cx: &mut Context<Self>) {
+        let len = self
+            .preview
+            .as_ref()
+            .and_then(MarkerPreview::picker)
+            .map_or(0, |p| p.selection.len());
+        if len == 0 {
+            return;
+        }
+        let next = match self.marker_cursor {
+            None => 0,
+            Some(i) => i.saturating_add_signed(delta).min(len - 1),
+        };
+        self.marker_cursor = Some(next);
+        self.marker_scroll.scroll_to_item(next);
+        cx.notify();
+    }
+
+    /// Space / Enter in the marker list: check or uncheck the cursor row.
+    fn toggle_cursor_marker(&mut self, cx: &mut Context<Self>) {
+        match self.marker_cursor {
+            Some(i) => self.toggle_marker(i, cx),
+            None => self.move_marker_cursor(0, cx),
+        }
     }
 
     fn use_suggestion(&mut self, cx: &mut Context<Self>) {
@@ -506,13 +696,17 @@ impl ProjectEditor {
                 self.create_offer_open = false;
                 self.dirty = false;
                 self.status = Some(Ok(format!(
-                    "Created {n} asset{} from the selected markers and saved.",
+                    "Created {n} asset{} from the checked markers and saved.",
                     if n == 1 { "" } else { "s" }
                 )));
                 self.sync_rows(window, cx);
                 cx.emit(EditorEvent::Saved);
             }
-            Err(e) => self.create_error = Some(format!("Could not create assets: {e}")),
+            Err(e) => {
+                self.create_error = Some(format!(
+                    "Could not create assets: {e}. Fix the marker labels or the project fields, then try again."
+                ))
+            }
         }
         cx.notify();
     }
@@ -595,12 +789,20 @@ impl ProjectEditor {
         };
         let use_case = self.services.process.clone();
         let project = self.project.clone();
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.cancel = Some(cancel.clone());
         let (tx, mut rx) = futures::channel::mpsc::unbounded();
         let job = cx.background_executor().spawn(async move {
             use_case
-                .execute(&project, &markers, &wav, &mut |p| {
-                    let _ = tx.unbounded_send(p);
-                })
+                .execute_cancellable(
+                    &project,
+                    &markers,
+                    &wav,
+                    &mut |p| {
+                        let _ = tx.unbounded_send(p);
+                    },
+                    &cancel,
+                )
                 .map_err(|e| e.to_string())
         });
         self.run = RunStatus::Running(None);
@@ -618,6 +820,7 @@ impl ProjectEditor {
             }
             let result = job.await;
             this.update(cx, |this, cx| {
+                this.cancel = None;
                 this.run = match result {
                     Ok(report) => {
                         this.open_results(cx);
@@ -641,7 +844,24 @@ impl ProjectEditor {
 
     fn close_results(&mut self, cx: &mut Context<Self>) {
         self.results_open = false;
+        // Focus would otherwise be left on the closed screen, with nowhere to go.
+        self.focus_root = true;
         cx.notify();
+    }
+
+    /// Stop a running process before its next file (⌘. / Ctrl+. / Esc / Cancel).
+    /// Files already written are kept and listed on the results screen.
+    pub fn cancel_process(&mut self, cx: &mut Context<Self>) {
+        if let (true, Some(flag)) = (self.run.is_running(), &self.cancel) {
+            flag.store(true, Ordering::Relaxed);
+            cx.notify();
+        }
+    }
+
+    fn cancelling(&self) -> bool {
+        self.cancel
+            .as_ref()
+            .is_some_and(|f| f.load(Ordering::Relaxed))
     }
 }
 
@@ -650,11 +870,25 @@ impl Render for ProjectEditor {
         if let (true, RunStatus::Finished(report)) = (self.results_open, &self.run) {
             if std::mem::take(&mut self.focus_results) {
                 window.focus(&self.results_focus);
+                // The sidebar painted earlier this frame; repaint so its focus ring clears.
+                window.refresh();
             }
             return self.render_results(report, cx);
         }
+        if std::mem::take(&mut self.focus_root) {
+            window.focus(&self.focus);
+            window.refresh();
+        }
+        self.marker_list_focused = self.marker_focus.is_focused(window);
         div()
             .id("project-editor")
+            .key_context(EDITOR_CONTEXT)
+            .track_focus(&self.focus)
+            .on_action(cx.listener(|this, _: &AddAsset, window, cx| this.add_asset(window, cx)))
+            // Drop a MIDI and/or WAV anywhere in the editor.
+            .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
+                this.accept_paths(paths.paths().to_vec(), cx)
+            }))
             .size_full()
             .overflow_y_scroll()
             .child(

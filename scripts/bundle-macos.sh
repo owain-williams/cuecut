@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Builds a release binary and assembles "Riot Asset Slicer.app".
+# Builds a release binary and assembles "cuecut.app".
 #
 #   scripts/bundle-macos.sh [--zip]
 #
-# Output: target/release/bundle/osx/Riot Asset Slicer.app
-#         target/release/bundle/osx/Riot-Asset-Slicer-<version>-macos.zip (with --zip)
+# Output: target/release/bundle/osx/cuecut.app
+#         target/release/bundle/osx/cuecut-<version>-macos.zip (with --zip)
 #
 # Set CARGO_BUILD_TARGET (e.g. aarch64-apple-darwin) to bundle a specific target.
 # Signs with a Developer ID identity if present; notarizes when NOTARY_PROFILE is set.
@@ -13,9 +13,9 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-APP_NAME="Riot Asset Slicer"
-BUNDLE_ID="com.riot.assetslicer"
-EXECUTABLE="riot-asset-slicer"
+APP_NAME="cuecut"
+BUNDLE_ID="io.github.owain-williams.cuecut"
+EXECUTABLE="cuecut"
 MIN_MACOS="11.0"
 ZIP=0
 [ "${1:-}" = "--zip" ] && ZIP=1
@@ -115,7 +115,7 @@ fi
 echo "bundled: $APP"
 
 if [ "$ZIP" -eq 1 ]; then
-    ZIP_PATH="$OUT_DIR/Riot-Asset-Slicer-$VERSION-macos.zip"
+    ZIP_PATH="$OUT_DIR/cuecut-$VERSION-macos.zip"
     rm -f "$ZIP_PATH"
     ditto -c -k --keepParent "$APP" "$ZIP_PATH"
     echo "zipped: $ZIP_PATH"

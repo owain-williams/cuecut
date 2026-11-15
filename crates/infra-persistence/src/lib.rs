@@ -25,11 +25,11 @@ const EXTENSION: &str = "json";
 
 /// Directory where project JSON files live by default (per-user app data dir).
 ///
-/// macOS: `~/Library/Application Support/com.Riot.AssetSlicer/projects`
-/// Windows: `%APPDATA%\Riot\AssetSlicer\data\projects`
+/// macOS: `~/Library/Application Support/cuecut/projects`
+/// Windows: `%APPDATA%\cuecut\data\projects`
 /// Falls back to `./projects` if no home directory can be determined.
 pub fn default_projects_dir() -> PathBuf {
-    directories::ProjectDirs::from("com", "Riot", "AssetSlicer")
+    directories::ProjectDirs::from("", "", "cuecut")
         .map(|d| d.data_dir().join("projects"))
         .unwrap_or_else(|| PathBuf::from("projects"))
 }
@@ -246,7 +246,7 @@ mod tests {
     fn project(name: &str, assets: &[(&str, f64)]) -> Project {
         let mut p = Project::new(
             ProjectName::new(name).unwrap(),
-            AssetPrefix::new("VO_Ahri").unwrap(),
+            AssetPrefix::new("VO_Guide").unwrap(),
             PathBuf::from("out").join("dir"),
         );
         for (n, l) in assets {
@@ -260,7 +260,7 @@ mod tests {
     fn round_trips_project_with_ordered_assets() {
         let (_d, repo) = repo();
         let p = project(
-            "Ahri",
+            "Guide",
             &[("Zed", -16.0), ("Attack", -23.5), ("Move", -18.0)],
         );
         repo.save(&p).unwrap();
@@ -273,15 +273,15 @@ mod tests {
     #[test]
     fn writes_pretty_versioned_json_named_by_uuid() {
         let (_d, repo) = repo();
-        let p = project("Ahri", &[("Attack", -16.0)]);
+        let p = project("Guide", &[("Attack", -16.0)]);
         repo.save(&p).unwrap();
         let path = repo.dir().join(format!("{}.json", p.id().as_uuid()));
         let text = fs::read_to_string(&path).unwrap();
         assert!(text.contains('\n'), "should be pretty-printed");
         let v: serde_json::Value = serde_json::from_str(&text).unwrap();
         assert_eq!(v["schema_version"], 1);
-        assert_eq!(v["name"], "Ahri");
-        assert_eq!(v["asset_prefix"], "VO_Ahri");
+        assert_eq!(v["name"], "Guide");
+        assert_eq!(v["asset_prefix"], "VO_Guide");
         assert_eq!(v["assets"][0]["name"], "Attack");
         assert_eq!(v["assets"][0]["target_lufs"], -16.0);
         // no temp file left behind
@@ -292,7 +292,7 @@ mod tests {
     #[test]
     fn save_overwrites() {
         let (_d, repo) = repo();
-        let mut p = project("Ahri", &[]);
+        let mut p = project("Guide", &[]);
         repo.save(&p).unwrap();
         p.rename(ProjectName::new("Renamed").unwrap());
         repo.save(&p).unwrap();
@@ -365,7 +365,7 @@ mod tests {
     #[test]
     fn load_rejects_unknown_schema_version() {
         let (_d, repo) = repo();
-        let p = project("Ahri", &[]);
+        let p = project("Guide", &[]);
         repo.save(&p).unwrap();
         let path = repo.dir().join(format!("{}.json", p.id().as_uuid()));
         let text = fs::read_to_string(&path)
@@ -381,7 +381,7 @@ mod tests {
     #[test]
     fn delete_removes_file() {
         let (_d, repo) = repo();
-        let p = project("Ahri", &[]);
+        let p = project("Guide", &[]);
         repo.save(&p).unwrap();
         repo.delete(p.id()).unwrap();
         assert!(repo.list().unwrap().is_empty());
