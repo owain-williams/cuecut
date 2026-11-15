@@ -1,0 +1,9 @@
+[package]
+name = "domain"
+edition.workspace = true
+version.workspace = true
+
+# Pure domain: no IO, no framework dependencies.
+[dependencies]
+thiserror.workspace = true
+uuid.workspace = true

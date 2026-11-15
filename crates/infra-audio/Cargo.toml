@@ -1,0 +1,8 @@
+[package]
+name = "infra-audio"
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+domain.workspace = true
+application.workspace = true

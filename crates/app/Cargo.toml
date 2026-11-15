@@ -1,0 +1,15 @@
+[package]
+name = "app"
+edition.workspace = true
+version.workspace = true
+
+[[bin]]
+name = "riot-asset-slicer"
+path = "src/main.rs"
+
+[dependencies]
+domain.workspace = true
+application.workspace = true
+infra-midi.workspace = true
+infra-audio.workspace = true
+infra-persistence.workspace = true

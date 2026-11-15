@@ -1,0 +1,9 @@
+[package]
+name = "application"
+edition.workspace = true
+version.workspace = true
+
+# Use cases + ports. Depends only on domain.
+[dependencies]
+domain.workspace = true
+thiserror.workspace = true
