@@ -67,6 +67,8 @@ fn status_parts(status: &ResultStatus, cx: &gpui::App) -> (&'static str, Hsla, &
         ResultStatus::OffTarget => (assets::ICON_OFF_TARGET, t.warning, "Off target"),
         ResultStatus::Clipped => (assets::ICON_CLIPPED, t.warning, "Clipped"),
         ResultStatus::Failed(_) => (assets::ICON_FAILED, t.danger, "Failed"),
+        // Neutral: a choice the user made, not an outcome to judge.
+        ResultStatus::AsRecorded => (assets::ICON_AS_RECORDED, t.muted_foreground, "As recorded"),
     }
 }
 
@@ -144,6 +146,7 @@ impl ProjectEditor {
             (counts.off_target, ResultStatus::OffTarget, "off target"),
             (counts.clipped, ResultStatus::Clipped, "clipped"),
             (counts.failed, ResultStatus::Failed(String::new()), "failed"),
+            (counts.as_recorded, ResultStatus::AsRecorded, "as recorded"),
         ]
         .into_iter()
         .filter(|(n, ..)| *n > 0)
@@ -206,29 +209,38 @@ impl ProjectEditor {
                         .items_center()
                         .text_sm()
                         .children(count_items)
-                        .when(counts.problems() > 0 && counts.on_target > 0, |d| {
-                            let label = if self.results_problems_first {
-                                "Show in asset order"
-                            } else {
-                                "Show problems first"
-                            };
-                            d.child(
-                                Button::new("results-order")
-                                    .small()
-                                    .ghost()
-                                    .label(label)
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.results_problems_first = !this.results_problems_first;
-                                        cx.notify();
-                                    })),
-                            )
-                        }),
+                        .when(
+                            counts.problems() > 0 && counts.on_target + counts.as_recorded > 0,
+                            |d| {
+                                let label = if self.results_problems_first {
+                                    "Show in asset order"
+                                } else {
+                                    "Show problems first"
+                                };
+                                d.child(
+                                    Button::new("results-order")
+                                        .small()
+                                        .ghost()
+                                        .label(label)
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.results_problems_first =
+                                                !this.results_problems_first;
+                                            cx.notify();
+                                        })),
+                                )
+                            },
+                        ),
                 )
                 .child(
                     widgets::muted(
                         format!(
                     "Measured by reading each written file back from disk (EBU R128 integrated \
-                     loudness). On target means within ±{ON_TARGET_TOLERANCE_LU} LU."
+                     loudness). On target means within ±{ON_TARGET_TOLERANCE_LU} LU.{}",
+                    if counts.as_recorded > 0 {
+                        " As recorded files had normalisation off and were written without gain."
+                    } else {
+                        ""
+                    }
                 ),
                         cx,
                     )
@@ -290,7 +302,8 @@ impl ProjectEditor {
         let t = cx.theme();
         let verdict = counts.verdict().map(|v| {
             let color = match v {
-                Verdict::AllOnTarget => t.success,
+                Verdict::AllOnTarget { .. } => t.success,
+                Verdict::AllAsRecorded => t.muted_foreground,
                 Verdict::NeedAttention { failed: true, .. } => t.danger,
                 Verdict::NeedAttention { failed: false, .. } => t.warning,
             };
@@ -318,7 +331,7 @@ impl ProjectEditor {
         let (icon, color, label) = status_parts(&r.status, cx);
         let t = cx.theme();
         let tint = match r.status {
-            ResultStatus::OnTarget => None,
+            ResultStatus::OnTarget | ResultStatus::AsRecorded => None,
             ResultStatus::OffTarget | ResultStatus::Clipped => {
                 Some(t.warning.opacity(theme::WARNING_ROW_ALPHA))
             }

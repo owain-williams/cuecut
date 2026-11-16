@@ -57,6 +57,8 @@ pub enum ResultStatus {
     /// Written, but integer output clipped (peak > 0 dBFS after gain).
     Clipped,
     Failed(String),
+    /// Written without gain because normalisation was off for this asset.
+    AsRecorded,
 }
 
 /// One line of the results screen; every text cell is display-ready.
@@ -87,7 +89,7 @@ pub fn result_rows(report: &ProcessReport) -> Vec<ResultRow> {
                 source: "—".into(),
                 gain: "—".into(),
                 measured: "—".into(),
-                target: format::lufs(r.target_lufs),
+                target: r.target_lufs.map_or("Off".into(), format::lufs),
                 deviation: r.deviation_lu(),
                 status: ResultStatus::OnTarget,
             };
@@ -103,15 +105,21 @@ pub fn result_rows(report: &ProcessReport) -> Vec<ResultRow> {
                     let off = base
                         .deviation
                         .is_none_or(|d| d.abs() > ON_TARGET_TOLERANCE_LU);
+                    let as_recorded = r.target_lufs.is_none();
                     ResultRow {
                         file: path
                             .file_name()
                             .map(|f| f.to_string_lossy().into_owned())
                             .unwrap_or(base.file.clone()),
                         source: format::lufs(*measured_lufs),
-                        gain: format::db(*gain_db),
+                        gain: if as_recorded {
+                            "—".into()
+                        } else {
+                            format::db(*gain_db)
+                        },
                         measured: format::lufs(*final_lufs),
                         status: match (clipped, off) {
+                            _ if as_recorded => ResultStatus::AsRecorded,
                             (true, _) => ResultStatus::Clipped,
                             (false, true) => ResultStatus::OffTarget,
                             (false, false) => ResultStatus::OnTarget,
@@ -137,6 +145,8 @@ pub struct ResultCounts {
     pub off_target: usize,
     pub clipped: usize,
     pub failed: usize,
+    /// Written without gain (normalisation off). Never a problem.
+    pub as_recorded: usize,
     /// Assets the run would have produced; more than `total` when it was cancelled.
     pub planned: usize,
     pub cancelled: bool,
@@ -145,8 +155,11 @@ pub struct ResultCounts {
 /// What the results headline says after the file count.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Verdict {
-    /// Every attempted file was written and is on target.
-    AllOnTarget,
+    /// Every attempted file was written, and every normalised one is on target.
+    /// `as_recorded` files were written without gain and have no target to meet.
+    AllOnTarget { as_recorded: usize },
+    /// Every file was written without gain: there is no target to report against.
+    AllAsRecorded,
     /// Files that are off target, clipped or failed. `failed` is true when any failed.
     NeedAttention { count: usize, failed: bool },
 }
@@ -174,6 +187,7 @@ impl ResultCounts {
                     ResultStatus::OffTarget => c.off_target += 1,
                     ResultStatus::Clipped => c.clipped += 1,
                     ResultStatus::Failed(_) => c.failed += 1,
+                    ResultStatus::AsRecorded => c.as_recorded += 1,
                 }
                 c
             },
@@ -213,7 +227,10 @@ impl ResultCounts {
     pub fn verdict(&self) -> Option<Verdict> {
         match (self.total, self.problems()) {
             (0, _) => None,
-            (_, 0) => Some(Verdict::AllOnTarget),
+            (t, 0) if self.as_recorded == t => Some(Verdict::AllAsRecorded),
+            (_, 0) => Some(Verdict::AllOnTarget {
+                as_recorded: self.as_recorded,
+            }),
             (_, count) => Some(Verdict::NeedAttention {
                 count,
                 failed: self.failed > 0,
@@ -230,9 +247,12 @@ impl ResultCounts {
                 self.total, self.planned
             ));
         }
-        if self.total > 0 && self.on_target == self.total {
-            parts.push("all on target".into());
-        } else {
+        match self.verdict() {
+            Some(Verdict::AllOnTarget { as_recorded: 0 }) => parts.push("all on target".into()),
+            Some(Verdict::AllOnTarget { .. }) => parts.push("normalised files on target".into()),
+            _ => {}
+        }
+        if self.problems() > 0 {
             for (n, label) in [
                 (self.off_target, "off target"),
                 (self.clipped, "clipped"),
@@ -243,6 +263,9 @@ impl ResultCounts {
                 }
             }
         }
+        if self.as_recorded > 0 {
+            parts.push(format!("{} as recorded", self.as_recorded));
+        }
         parts.join(" · ")
     }
 }
@@ -250,7 +273,9 @@ impl ResultCounts {
 impl Verdict {
     pub fn text(&self) -> String {
         match self {
-            Verdict::AllOnTarget => "all on target".into(),
+            Verdict::AllOnTarget { as_recorded: 0 } => "all on target".into(),
+            Verdict::AllOnTarget { .. } => "normalised files on target".into(),
+            Verdict::AllAsRecorded => "written as recorded".into(),
             Verdict::NeedAttention { count: 1, .. } => "1 needs attention".into(),
             Verdict::NeedAttention { count, .. } => format!("{count} need attention"),
         }
@@ -264,7 +289,7 @@ pub fn problems_first(rows: &[ResultRow]) -> Vec<usize> {
         ResultStatus::Failed(_) => 0,
         ResultStatus::Clipped => 1,
         ResultStatus::OffTarget => 2,
-        ResultStatus::OnTarget => 3,
+        ResultStatus::OnTarget | ResultStatus::AsRecorded => 3,
     };
     let mut order: Vec<usize> = (0..rows.len()).collect();
     order.sort_by_key(|&i| rank(&rows[i].status));
@@ -289,7 +314,7 @@ mod tests {
             results: vec![
                 AssetResult {
                     asset_name: "a".into(),
-                    target_lufs: -16.0,
+                    target_lufs: Some(-16.0),
                     start_seconds: 0.0,
                     end_seconds: 1.0,
                     outcome: AssetOutcome::Written {
@@ -303,7 +328,7 @@ mod tests {
                 },
                 AssetResult {
                     asset_name: "b".into(),
-                    target_lufs: -16.0,
+                    target_lufs: Some(-16.0),
                     start_seconds: 1.0,
                     end_seconds: 2.0,
                     outcome: AssetOutcome::Failed {
@@ -380,6 +405,57 @@ mod tests {
             c.summary(),
             "1 written · cancelled after 2 of 5 · 1 clipped · 1 failed"
         );
+    }
+
+    #[test]
+    fn normalisation_off_is_as_recorded_not_off_target() {
+        let mut r = report();
+        r.results.truncate(1);
+        r.results[0].target_lufs = None;
+        let AssetOutcome::Written { clipped, .. } = &mut r.results[0].outcome else {
+            unreachable!()
+        };
+        *clipped = false;
+        let rows = result_rows(&r);
+        assert_eq!(rows[0].status, ResultStatus::AsRecorded);
+        assert_eq!(rows[0].target, "Off");
+        assert_eq!(rows[0].gain, "—");
+        assert_eq!(rows[0].deviation, None);
+        let c = ResultCounts::of(&rows);
+        assert_eq!(c.problems(), 0);
+        assert_eq!(c.verdict(), Some(Verdict::AllAsRecorded));
+        assert_eq!(c.summary(), "1 written · 1 as recorded");
+
+        // Mixed with a normalised file on target.
+        let mut on = r.results[0].clone();
+        on.target_lufs = Some(-16.0);
+        r.results.push(on);
+        let rows = result_rows(&r);
+        assert_eq!(rows[1].status, ResultStatus::OnTarget);
+        let c = ResultCounts::of(&rows);
+        assert_eq!(c.verdict(), Some(Verdict::AllOnTarget { as_recorded: 1 }));
+        assert_eq!(c.verdict().unwrap().text(), "normalised files on target");
+        assert_eq!(
+            c.summary(),
+            "2 written · normalised files on target · 1 as recorded"
+        );
+
+        // Mixed with a problem: the problem wins the verdict, as recorded is still listed.
+        let mut off = r.results[1].clone();
+        let AssetOutcome::Written { final_lufs, .. } = &mut off.outcome else {
+            unreachable!()
+        };
+        *final_lufs = -18.0;
+        r.results.push(off);
+        let c = ResultCounts::of(&result_rows(&r));
+        assert_eq!(
+            c.verdict(),
+            Some(Verdict::NeedAttention {
+                count: 1,
+                failed: false
+            })
+        );
+        assert_eq!(c.summary(), "3 written · 1 off target · 1 as recorded");
     }
 
     #[test]

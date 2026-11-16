@@ -213,6 +213,25 @@ impl Project {
         Ok(())
     }
 
+    /// Turn the loudness gain on or off for one asset.
+    pub fn set_asset_normalise(&mut self, id: AssetId, normalise: bool) -> Result<(), DomainError> {
+        let i = self.index_of(id)?;
+        self.assets[i].normalise = normalise;
+        Ok(())
+    }
+
+    /// Turn the loudness gain on or off for every asset.
+    pub fn set_all_normalise(&mut self, normalise: bool) {
+        for a in &mut self.assets {
+            a.normalise = normalise;
+        }
+    }
+
+    /// Assets whose loudness gain is on.
+    pub fn normalised_count(&self) -> usize {
+        self.assets.iter().filter(|a| a.normalise).count()
+    }
+
     /// Move an asset to `to_index` (changes which marker pair it receives).
     pub fn move_asset(&mut self, id: AssetId, to_index: usize) -> Result<(), DomainError> {
         if to_index >= self.assets.len() {
@@ -292,6 +311,26 @@ mod tests {
         );
         assert!(a.add_assets_from_names([n("e"), n("E")], l(-16.0)).is_err());
         assert_eq!(a, before);
+    }
+
+    #[test]
+    fn normalise_per_asset_and_all() {
+        let mut a = p();
+        let x = a.add_asset(n("A"), l(-16.0)).unwrap();
+        a.add_asset(n("B"), l(-16.0)).unwrap();
+        assert_eq!(a.normalised_count(), 2, "new assets are normalised");
+        a.set_asset_normalise(x, false).unwrap();
+        assert!(!a.assets()[0].normalise);
+        assert_eq!(a.assets()[0].target_lufs, l(-16.0), "target is kept");
+        assert_eq!(a.normalised_count(), 1);
+        a.set_all_normalise(false);
+        assert_eq!(a.normalised_count(), 0);
+        a.set_all_normalise(true);
+        assert_eq!(a.normalised_count(), 2);
+        assert_eq!(
+            a.set_asset_normalise(AssetId::new(), true),
+            Err(DomainError::AssetNotFound)
+        );
     }
 
     #[test]

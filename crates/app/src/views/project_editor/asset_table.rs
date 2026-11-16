@@ -1,4 +1,8 @@
-//! Ordered asset table: drag handle, name, target LUFS, add, remove.
+//! Ordered asset table: drag handle, name, normalise switch, target LUFS, add, remove.
+//!
+//! Each asset can have loudness normalisation turned off, in which case it is written
+//! as recorded and its target is kept (greyed) for when it is turned back on. Select all
+//! and Deselect all above the table set it for every asset at once.
 //!
 //! Rows reorder by dragging the grip on the left. While a row is being dragged, a line
 //! shows where it will land. With focus in a row's field, ⌥↑ / ⌥↓ (Alt on other
@@ -6,12 +10,13 @@
 use super::{AddAsset, ProjectEditor};
 use crate::{
     assets,
-    views::widgets::{self, cell},
+    views::widgets::{self, cell, tabular},
 };
 use domain::AssetId;
 use gpui::{div, prelude::*, px, App, Context, Hsla, SharedString, Window};
 use gpui_component::{
     button::{Button, ButtonVariants},
+    checkbox::Checkbox,
     h_flex,
     input::Input,
     tooltip::Tooltip,
@@ -35,13 +40,17 @@ const HANDLE_TOOLTIP: &str = "Drag to reorder · ⌥↑ ⌥↓ from a field";
 #[cfg(not(target_os = "macos"))]
 const HANDLE_TOOLTIP: &str = "Drag to reorder · Alt+↑ Alt+↓ from a field";
 
-const COLS: [(&str, Option<f32>); 5] = [
+const COLS: [(&str, Option<f32>); 6] = [
     ("", Some(28.)),
     ("#", Some(28.)),
     ("Asset name", None),
+    ("Normalise", Some(76.)),
     ("Target LUFS", Some(120.)),
     ("", Some(84.)),
 ];
+
+const NORMALISE_TOOLTIP: &str =
+    "Normalise to the target loudness. Off: written as recorded, with no gain.";
 
 /// What travels with a row drag.
 #[derive(Clone)]
@@ -119,8 +128,14 @@ impl ProjectEditor {
         // A drag that ended outside the table never reaches `on_drop`; ignore its state.
         let reorder = self.reorder.filter(|_| cx.has_active_drag());
         let primary = cx.theme().primary;
+        let assets = self.project.assets();
+        let normalised = self.project.normalised_count();
         let rows = self.rows.iter().enumerate().map(|(i, row)| {
             let id = row.id;
+            let normalise = assets
+                .iter()
+                .find(|a| a.id == id)
+                .is_none_or(|a| a.normalise);
             let errors: Vec<String> = row
                 .name_error
                 .iter()
@@ -146,6 +161,19 @@ impl ProjectEditor {
                 .tooltip(|window, cx| Tooltip::new(HANDLE_TOOLTIP).build(window, cx))
                 .child(grip_dots(cx.theme().muted_foreground))
                 .on_drag(dragged, |d, _, _, cx| cx.new(|_| DragPreview(d.clone())));
+            let entity = cx.entity().downgrade();
+            let normalise_box = div()
+                .id(("normalise-cell", i))
+                .flex()
+                .px_1()
+                .tooltip(|window, cx| Tooltip::new(NORMALISE_TOOLTIP).build(window, cx))
+                .child(Checkbox::new(("normalise", i)).checked(normalise).on_click(
+                    move |on, _, cx| {
+                        entity
+                            .update(cx, |this, cx| this.set_asset_normalise(id, *on, cx))
+                            .ok();
+                    },
+                ));
             let remove = Button::new(("remove", i))
                 .xsmall()
                 .danger()
@@ -213,8 +241,16 @@ impl ProjectEditor {
                         )
                         .into_any_element(),
                         cell(Input::new(&row.name).small(), COLS[2].1).into_any_element(),
-                        cell(Input::new(&row.lufs).small(), COLS[3].1).into_any_element(),
-                        cell(remove, COLS[4].1).into_any_element(),
+                        cell(normalise_box, COLS[3].1).into_any_element(),
+                        // Off: the target stays, greyed, for when it is turned back on.
+                        cell(
+                            Input::new(&row.lufs).small().disabled(!normalise),
+                            COLS[4].1,
+                        )
+                        // A disabled field alone reads as emphasised on dark; recede it.
+                        .when(!normalise, |c| c.opacity(0.4))
+                        .into_any_element(),
+                        cell(remove, COLS[5].1).into_any_element(),
                     ],
                     highlight,
                     cx,
@@ -233,6 +269,43 @@ impl ProjectEditor {
                  Drag the handle to reorder.",
                 cx,
             ))
+            .when(count > 0, |d| {
+                d.child(
+                    h_flex()
+                        .gap_1()
+                        .justify_between()
+                        .child(
+                            tabular(div())
+                                .text_sm()
+                                .text_color(cx.theme().muted_foreground)
+                                .child(normalise_count_text(normalised, count)),
+                        )
+                        .child(
+                            h_flex()
+                                .gap_1()
+                                .child(
+                                    Button::new("normalise-all")
+                                        .small()
+                                        .ghost()
+                                        .label("Select all")
+                                        .tooltip("Normalise every asset to its target")
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.set_all_normalise(true, cx)
+                                        })),
+                                )
+                                .child(
+                                    Button::new("normalise-none")
+                                        .small()
+                                        .ghost()
+                                        .label("Deselect all")
+                                        .tooltip("Write every asset as recorded, with no gain")
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.set_all_normalise(false, cx)
+                                        })),
+                                ),
+                        ),
+                )
+            })
             .child(
                 v_flex()
                     .rounded_md()
@@ -288,9 +361,35 @@ impl ProjectEditor {
     }
 }
 
+/// "Normalising all 12 assets", "Normalising 9 of 12 assets", "Normalisation off:
+/// all 12 assets written as recorded".
+fn normalise_count_text(normalised: usize, total: usize) -> String {
+    match (normalised, total) {
+        (1, 1) => "Normalising to target".into(),
+        (0, 1) => "Normalisation off: written as recorded".into(),
+        (0, t) => format!("Normalisation off: all {t} assets written as recorded"),
+        (n, t) if n == t => format!("Normalising all {t} assets"),
+        (n, t) => format!("Normalising {n} of {t} assets"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::target_index;
+    use super::{normalise_count_text, target_index};
+
+    #[test]
+    fn normalise_count_copy() {
+        assert_eq!(normalise_count_text(3, 3), "Normalising all 3 assets");
+        assert_eq!(normalise_count_text(1, 3), "Normalising 1 of 3 assets");
+        assert_eq!(
+            normalise_count_text(0, 3),
+            "Normalisation off: all 3 assets written as recorded"
+        );
+        assert_eq!(
+            normalise_count_text(0, 1),
+            "Normalisation off: written as recorded"
+        );
+    }
 
     #[test]
     fn slots_next_to_the_row_are_no_ops() {
