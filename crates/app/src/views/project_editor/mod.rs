@@ -267,10 +267,19 @@ impl ProjectEditor {
     fn has_errors(&self) -> bool {
         self.name_error.is_some()
             || self.prefix_error.is_some()
-            || self
-                .rows
-                .iter()
-                .any(|r| r.name_error.is_some() || r.lufs_error.is_some())
+            || self.rows.iter().any(|r| {
+                r.name_error.is_some() || (r.lufs_error.is_some() && self.normalises(r.id))
+            })
+    }
+
+    /// Whether the asset's loudness gain is on. A target typed into a field whose gain
+    /// is off is not used, so its error must not block Save or Process.
+    fn normalises(&self, id: AssetId) -> bool {
+        self.project
+            .assets()
+            .iter()
+            .find(|a| a.id == id)
+            .is_none_or(|a| a.normalise)
     }
 
     // ---- asset rows -------------------------------------------------------------
@@ -424,6 +433,24 @@ impl ProjectEditor {
             msg
         });
         self.after_structure_change(window, cx);
+    }
+
+    /// Turn loudness normalisation on or off for one asset. The target is kept.
+    fn set_asset_normalise(&mut self, id: AssetId, on: bool, cx: &mut Context<Self>) {
+        self.table_error = self
+            .project
+            .set_asset_normalise(id, on)
+            .err()
+            .map(|e| e.to_string());
+        self.mark_dirty();
+        cx.notify();
+    }
+
+    /// Select all / Deselect all for loudness normalisation.
+    fn set_all_normalise(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.project.set_all_normalise(on);
+        self.mark_dirty();
+        cx.notify();
     }
 
     fn remove_asset(&mut self, id: AssetId, window: &mut Window, cx: &mut Context<Self>) {

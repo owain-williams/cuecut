@@ -59,14 +59,19 @@ pub struct AssetDefinition {
     pub id: AssetId,
     pub name: AssetName,
     pub target_lufs: Lufs,
+    /// Apply the loudness gain that brings the slice to `target_lufs`. When false the
+    /// slice is written exactly as recorded and `target_lufs` is kept but not used.
+    pub normalise: bool,
 }
 
 impl AssetDefinition {
+    /// New assets are normalised to their target.
     pub fn new(name: AssetName, target_lufs: Lufs) -> Self {
         Self {
             id: AssetId::new(),
             name,
             target_lufs,
+            normalise: true,
         }
     }
 }

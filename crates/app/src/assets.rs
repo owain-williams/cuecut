@@ -16,10 +16,11 @@ pub const ICON_ON_TARGET: &str = "icons/circle-check.svg";
 pub const ICON_OFF_TARGET: &str = "icons/circle-alert.svg";
 pub const ICON_CLIPPED: &str = "icons/triangle-alert.svg";
 pub const ICON_FAILED: &str = "icons/circle-x.svg";
+pub const ICON_AS_RECORDED: &str = "icons/circle-minus.svg";
 pub const ICON_FOLDER_OPEN: &str = "icons/folder-open.svg";
 pub const ICON_CLIPBOARD: &str = "icons/clipboard.svg";
 
-const FILES: [(&str, &[u8]); 10] = [
+const FILES: [(&str, &[u8]); 11] = [
     (
         MARK,
         include_bytes!("../../../assets/brand/cuecut-mark.svg"),
@@ -43,6 +44,10 @@ const FILES: [(&str, &[u8]); 10] = [
     (
         ICON_FAILED,
         include_bytes!("../../../assets/icons/ui/circle-x.svg"),
+    ),
+    (
+        ICON_AS_RECORDED,
+        include_bytes!("../../../assets/icons/ui/circle-minus.svg"),
     ),
     (
         ICON_FOLDER_OPEN,
@@ -103,7 +108,7 @@ mod tests {
             let bytes = Assets.load(&icon).unwrap().unwrap();
             assert!(bytes.starts_with(b"<svg"), "{icon}");
         }
-        assert_eq!(Assets.list("icons/").unwrap().len(), 8);
+        assert_eq!(Assets.list("icons/").unwrap().len(), 9);
         use gpui_component::IconNamed;
         for icon in [
             gpui_component::IconName::Check,

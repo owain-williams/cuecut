@@ -1,7 +1,7 @@
 //! Project repository adapter: one pretty-printed JSON file per project,
 //! `<dir>/<project uuid>.json`.
 //!
-//! The on-disk format is a versioned DTO ([`ProjectFileV1`]) that is kept
+//! The on-disk format is a versioned DTO ([`ProjectFileV2`]) that is kept
 //! separate from the domain types, so the domain stays free of serde and the
 //! file format can evolve independently. Loading goes through
 //! [`Project::restore`], so domain invariants are re-checked on every read.
@@ -19,7 +19,16 @@ use std::{
 use uuid::Uuid;
 
 /// Current on-disk schema version.
-pub const SCHEMA_VERSION: u32 = 1;
+///
+/// * 1: the original format.
+/// * 2: adds `normalise` per asset. Bumped so an older build refuses these files
+///   loudly instead of loading them, dropping the field on save and turning
+///   normalisation back on.
+pub const SCHEMA_VERSION: u32 = 2;
+
+/// Oldest version this build still reads. A version 1 file has no `normalise` field,
+/// which means every asset is normalised; it is saved back as version 2.
+const OLDEST_READABLE_VERSION: u32 = 1;
 
 const EXTENSION: &str = "json";
 
@@ -35,20 +44,27 @@ pub fn default_projects_dir() -> PathBuf {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-struct ProjectFileV1 {
+struct ProjectFileV2 {
     schema_version: u32,
     id: Uuid,
     name: String,
     asset_prefix: String,
     output_dir: PathBuf,
-    assets: Vec<AssetDtoV1>,
+    assets: Vec<AssetDtoV2>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-struct AssetDtoV1 {
+struct AssetDtoV2 {
     id: Uuid,
     name: String,
     target_lufs: f64,
+    /// New in version 2; absent in version 1 files, where it means `true`.
+    #[serde(default = "default_normalise")]
+    normalise: bool,
+}
+
+fn default_normalise() -> bool {
+    true
 }
 
 /// Only used to peek at the version before committing to a full parse.
@@ -57,7 +73,7 @@ struct VersionProbe {
     schema_version: u32,
 }
 
-impl ProjectFileV1 {
+impl ProjectFileV2 {
     fn from_domain(p: &Project) -> Self {
         Self {
             schema_version: SCHEMA_VERSION,
@@ -68,10 +84,11 @@ impl ProjectFileV1 {
             assets: p
                 .assets()
                 .iter()
-                .map(|a| AssetDtoV1 {
+                .map(|a| AssetDtoV2 {
                     id: a.id.as_uuid(),
                     name: a.name.as_str().to_string(),
                     target_lufs: a.target_lufs.value(),
+                    normalise: a.normalise,
                 })
                 .collect(),
         }
@@ -86,6 +103,7 @@ impl ProjectFileV1 {
                     id: AssetId::from_uuid(a.id),
                     name: AssetName::new(a.name)?,
                     target_lufs: Lufs::new(a.target_lufs)?,
+                    normalise: a.normalise,
                 })
             })
             .collect::<Result<Vec<_>, DomainError>>()?;
@@ -116,7 +134,7 @@ impl JsonProjectRepository {
         self.dir.join(format!("{}.{EXTENSION}", id.as_uuid()))
     }
 
-    fn read_file(path: &Path) -> Result<ProjectFileV1, PortError> {
+    fn read_file(path: &Path) -> Result<ProjectFileV2, PortError> {
         let bytes = fs::read(path).map_err(|e| io_err(path, e))?;
         let invalid = |message: String| PortError::InvalidFormat {
             path: display(path),
@@ -124,9 +142,10 @@ impl JsonProjectRepository {
         };
         let probe: VersionProbe =
             serde_json::from_slice(&bytes).map_err(|e| invalid(e.to_string()))?;
-        if probe.schema_version != SCHEMA_VERSION {
+        if !(OLDEST_READABLE_VERSION..=SCHEMA_VERSION).contains(&probe.schema_version) {
             return Err(invalid(format!(
-                "unsupported schema_version {} (this build understands {SCHEMA_VERSION})",
+                "unsupported schema_version {} (this build understands \
+                 {OLDEST_READABLE_VERSION} to {SCHEMA_VERSION})",
                 probe.schema_version
             )));
         }
@@ -221,7 +240,7 @@ impl ProjectRepository for JsonProjectRepository {
     fn save(&self, project: &Project) -> Result<(), PortError> {
         fs::create_dir_all(&self.dir).map_err(|e| io_err(&self.dir, e))?;
         let path = self.path_for(project.id());
-        let mut json = serde_json::to_vec_pretty(&ProjectFileV1::from_domain(project))
+        let mut json = serde_json::to_vec_pretty(&ProjectFileV2::from_domain(project))
             .map_err(|e| PortError::Other(format!("serialising project: {e}")))?;
         json.push(b'\n');
         write_atomic(&path, &json)
@@ -279,7 +298,8 @@ mod tests {
         let text = fs::read_to_string(&path).unwrap();
         assert!(text.contains('\n'), "should be pretty-printed");
         let v: serde_json::Value = serde_json::from_str(&text).unwrap();
-        assert_eq!(v["schema_version"], 1);
+        assert_eq!(v["schema_version"], 2);
+        assert_eq!(v["assets"][0]["normalise"], true);
         assert_eq!(v["name"], "Guide");
         assert_eq!(v["asset_prefix"], "VO_Guide");
         assert_eq!(v["assets"][0]["name"], "Attack");
@@ -322,6 +342,34 @@ mod tests {
         let names: Vec<_> = list.iter().map(|s| s.name.as_str()).collect();
         assert_eq!(names, ["Alpha", "beta", "Gamma"]);
         assert_eq!(list[2].asset_count, 2);
+    }
+
+    #[test]
+    fn normalise_flag_round_trips_and_defaults_on_for_older_files() {
+        let (_d, repo) = repo();
+        let mut p = project("Guide", &[("a", -16.0), ("b", -16.0)]);
+        let b = p.assets()[1].id;
+        p.set_asset_normalise(b, false).unwrap();
+        repo.save(&p).unwrap();
+        let loaded = repo.load(p.id()).unwrap();
+        assert!(loaded.assets()[0].normalise);
+        assert!(!loaded.assets()[1].normalise);
+
+        // A file saved before the flag existed loads with normalisation on.
+        let id = Uuid::new_v4();
+        let old = serde_json::json!({
+            "schema_version": 1, "id": id, "name": "P", "asset_prefix": "", "output_dir": "o",
+            "assets": [{"id": Uuid::new_v4(), "name": "a", "target_lufs": -16.0}]
+        });
+        fs::write(repo.dir().join(format!("{id}.json")), old.to_string()).unwrap();
+        assert!(repo.load(ProjectId::from_uuid(id)).unwrap().assets()[0].normalise);
+
+        // Saved again, it is upgraded to the current version.
+        let upgraded = repo.load(ProjectId::from_uuid(id)).unwrap();
+        repo.save(&upgraded).unwrap();
+        let text = fs::read_to_string(repo.dir().join(format!("{id}.json"))).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(v["schema_version"], SCHEMA_VERSION);
     }
 
     #[test]
@@ -370,7 +418,7 @@ mod tests {
         let path = repo.dir().join(format!("{}.json", p.id().as_uuid()));
         let text = fs::read_to_string(&path)
             .unwrap()
-            .replace("\"schema_version\": 1", "\"schema_version\": 2");
+            .replace("\"schema_version\": 2", "\"schema_version\": 3");
         fs::write(&path, text).unwrap();
         assert!(matches!(
             repo.load(p.id()),

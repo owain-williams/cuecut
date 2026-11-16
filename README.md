@@ -19,9 +19,13 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the crate layout (clean architecture 
    * **Name**
    * **Asset prefix**: put in front of every output file name (optional), e.g. `VO_Guide`
    * **Output folder**: where the sliced WAVs are written (**Choose…**)
-   * An **ordered list of assets**: each has a name and a target loudness in LUFS
-     (-70 to 0, default -14).
-2. Edit the asset table. Use ▲/▼ to reorder, **+ Add asset** to add, and **Remove** to delete.
+   * An **ordered list of assets**: each has a name, a target loudness in LUFS
+     (-70 to 0, default -14) and a **Normalise** checkbox (on by default).
+     Untick it to write that asset exactly as recorded, with no gain; its target is kept
+     for when you tick it again. **Select all** / **Deselect all** above the table set it
+     for every asset.
+2. Edit the asset table. Drag a row's handle to reorder (or press ⌥↑/⌥↓, Alt+↑/Alt+↓ on
+   Windows, from a field in the row), **+ Add asset** to add, and **Remove** to delete.
    The order matters: asset 1 gets the first marker pair, asset 2 the second, and so on.
    Invalid values (empty or duplicate names, characters not allowed in file names,
    LUFS out of range) are shown in red next to the field. Click **Save** to save the project.
@@ -46,13 +50,13 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the crate layout (clean architecture 
    finishes, a results screen lists every file with its loudness, measured by reading the
    written file back from disk. It also shows the source loudness, applied gain, target, how far
    the file is from its target, and a status: on target (within ±0.5 LU), off target, clipped,
-   or failed (with the reason). Press **Done** or Esc to go back to the project. **View
+   failed (with the reason), or as recorded (normalisation off, no gain applied). Press **Done** or Esc to go back to the project. **View
    results** in the Process section opens the screen again.
 
 **Duplicate** copies the selected project's saved state (with new IDs) as "<name> copy".
 **Delete** removes the project file after you confirm.
 
-Projects are saved as one JSON file per project (`<uuid>.json`, `schema_version: 1`) in:
+Projects are saved as one JSON file per project (`<uuid>.json`, `schema_version: 2`) in:
 
 | OS      | Location                                          |
 |---------|---------------------------------------------------|
@@ -60,6 +64,10 @@ Projects are saved as one JSON file per project (`<uuid>.json`, `schema_version:
 | Windows | `%APPDATA%\cuecut\data\projects`              |
 
 To use a different folder, set the `CUECUT_PROJECTS_DIR` environment variable.
+
+Version 1 files (from builds before the **Normalise** checkbox) still open, with every
+asset normalised, and are saved back as version 2. Builds older than that refuse version 2
+files, so update cuecut before opening a project someone saved with a newer build.
 
 ## MIDI expectations
 
@@ -86,10 +94,12 @@ To use a different folder, set the `CUECUT_PROJECTS_DIR` environment variable.
 * File name: `<prefix>_<asset>.wav`, for example `VO_Guide_Attack_01.wav`. The `_` is left
   out when the prefix is empty or already ends in `_`, `-`, `.` or a space.
 * The sample rate, channel count and sample format of the source WAV are kept.
-* Each slice gets one gain of `target − measured` dB, where measured is the integrated
+* Each normalised slice gets one gain of `target − measured` dB, where measured is the integrated
   loudness from ITU-R BS.1770 / EBU R128. If the gain pushes an integer-format file above
-  0 dBFS, the samples are clipped and the report flags it.
-* A slice that is silent, or too short to measure, is reported as failed. The other assets
+  0 dBFS, the samples are clipped and the report flags it. A slice with normalisation off
+  is written unchanged, and its loudness is still measured and reported.
+* A slice that is silent, or too short to measure, is reported as failed, whether or not it
+  is normalised: it usually means the markers are in the wrong place. The other assets
   are still processed.
 
 ## Building

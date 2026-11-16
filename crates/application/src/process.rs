@@ -44,18 +44,21 @@ pub enum AssetOutcome {
 #[derive(Debug, Clone, PartialEq)]
 pub struct AssetResult {
     pub asset_name: String,
-    pub target_lufs: f64,
+    /// The loudness the slice was normalised to; `None` when normalisation was off for
+    /// this asset and the slice was written as recorded (no gain).
+    pub target_lufs: Option<f64>,
     pub start_seconds: f64,
     pub end_seconds: f64,
     pub outcome: AssetOutcome,
 }
 
 impl AssetResult {
-    /// Measured minus target loudness in LU, for written files with a finite reading.
+    /// Measured minus target loudness in LU, for normalised, written files with a
+    /// finite reading.
     pub fn deviation_lu(&self) -> Option<f64> {
-        match self.outcome {
-            AssetOutcome::Written { final_lufs, .. } if final_lufs.is_finite() => {
-                Some(final_lufs - self.target_lufs)
+        match (&self.outcome, self.target_lufs) {
+            (AssetOutcome::Written { final_lufs, .. }, Some(target)) if final_lufs.is_finite() => {
+                Some(final_lufs - target)
             }
             _ => None,
         }
@@ -191,7 +194,7 @@ impl ProcessProject {
             };
             results.push(AssetResult {
                 asset_name: job.asset.name.as_str().to_string(),
-                target_lufs: job.asset.target_lufs.value(),
+                target_lufs: job.asset.normalise.then(|| job.asset.target_lufs.value()),
                 start_seconds: job.region.start.value(),
                 end_seconds: job.region.end.value(),
                 outcome,
@@ -219,8 +222,19 @@ impl ProcessProject {
             job.region.end.to_frame(sr),
         )?;
         let measured = self.meter.integrated_lufs(&slice)?;
-        let gain = Decibels::to_reach(job.asset.target_lufs, measured)?;
-        slice.apply_gain(gain.linear());
+        // A silent (or too short to measure) slice almost always means misplaced markers,
+        // so it fails whether or not it would be normalised.
+        if !measured.is_finite() {
+            return Err(domain::DomainError::SilentAudio.into());
+        }
+        // Normalisation off: the slice is written exactly as recorded.
+        let gain = if job.asset.normalise {
+            let gain = Decibels::to_reach(job.asset.target_lufs, measured)?;
+            slice.apply_gain(gain.linear());
+            gain
+        } else {
+            Decibels::new(0.0)
+        };
         let peak = slice.peak();
         let clipped = !slice.format.is_float() && peak > 1.0;
         let path = project.output_dir().join(&job.file_name);
@@ -409,6 +423,59 @@ mod tests {
             Some(true)
         );
         assert_eq!(r.results[1].deviation_lu(), None);
+    }
+
+    #[test]
+    fn normalisation_off_writes_the_slice_as_recorded() {
+        let Setup {
+            uc,
+            markers: m,
+            disk,
+            project: mut p,
+        } = setup(vec![0.0, 0.5, 0.5, 1.0], &["a", "b"]);
+        p.set_all_normalise(false);
+        let r = uc.execute(&p, &m, Path::new("w"), &mut |_| {}).unwrap();
+        let written = disk.files.lock().unwrap();
+        // A silent slice still fails: it points at misplaced markers.
+        assert_eq!(written.len(), 1, "silent second slice must not be written");
+        assert_eq!(written[0].1.samples, vec![0.1f32; 5], "no gain applied");
+        let AssetOutcome::Written {
+            gain_db,
+            final_lufs,
+            clipped,
+            ..
+        } = r.results[0].outcome
+        else {
+            panic!("{:?}", r.results[0]);
+        };
+        assert_eq!(gain_db, 0.0);
+        assert!((final_lufs - 20.0 * 0.1f64.log10()).abs() < 1e-4);
+        assert!(!clipped);
+        assert_eq!(r.results[0].target_lufs, None);
+        assert_eq!(r.results[0].deviation_lu(), None);
+        assert!(matches!(r.results[1].outcome, AssetOutcome::Failed { .. }));
+        assert_eq!(r.failed(), 1);
+    }
+
+    #[test]
+    fn normalisation_is_per_asset() {
+        let Setup {
+            uc,
+            markers: m,
+            disk,
+            project: mut p,
+        } = setup(vec![0.0, 0.2, 0.2, 0.4], &["a", "b"]);
+        let b = p.assets()[1].id;
+        p.set_asset_normalise(b, false).unwrap();
+        let r = uc.execute(&p, &m, Path::new("w"), &mut |_| {}).unwrap();
+        assert_eq!(r.results[0].target_lufs, Some(-6.0));
+        assert_eq!(r.results[1].target_lufs, None);
+        let written = disk.files.lock().unwrap();
+        assert!(
+            (written[0].1.peak() - 0.501_187).abs() < 1e-4,
+            "a reaches -6"
+        );
+        assert_eq!(written[1].1.peak(), 0.1, "b is untouched");
     }
 
     #[test]
