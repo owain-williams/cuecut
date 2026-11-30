@@ -2,6 +2,7 @@
 name = "domain"
 edition.workspace = true
 version.workspace = true
+license.workspace = true
 
 # Pure domain: no IO, no framework dependencies.
 [dependencies]

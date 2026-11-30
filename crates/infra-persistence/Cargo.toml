@@ -2,6 +2,7 @@
 name = "infra-persistence"
 edition.workspace = true
 version.workspace = true
+license.workspace = true
 
 [dependencies]
 domain.workspace = true
