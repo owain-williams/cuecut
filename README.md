@@ -203,3 +203,14 @@ When both builds pass on a push to `main` (or a manual run of the workflow on `m
 The release notes are generated from the merged PRs since the previous release. Pull
 requests build and test but never publish a release. To change the version shown in the
 tag, bump `version` under `[workspace.package]` in `Cargo.toml`.
+
+## Licence
+
+Copyright (C) 2026 Owain Williams
+
+cuecut is free software: you can redistribute it and/or modify it under the terms of the
+GNU General Public License as published by the Free Software Foundation, either version 3
+of the License, or (at your option) any later version. See [LICENSE](LICENSE) for the full text.
+
+This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY;
+without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
