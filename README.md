@@ -189,3 +189,17 @@ Windows. It uploads these artifacts:
 
 * `cuecut-macos`: the zipped, unsigned `cuecut.app`.
 * `cuecut-windows`: `cuecut.exe` with the icon embedded.
+
+#### Releases
+
+When both builds pass on a push to `main` (or a manual run of the workflow on `main`), the
+`release` job publishes a GitHub Release tagged `v<version>-build.<run number>`, e.g.
+`v0.1.0-build.42`, where `<version>` comes from `Cargo.toml`. It attaches:
+
+* `cuecut-<version>-macos.zip`
+* `cuecut-<version>-windows-x64.exe`
+* `SHA256SUMS.txt`
+
+The release notes are generated from the merged PRs since the previous release. Pull
+requests build and test but never publish a release. To change the version shown in the
+tag, bump `version` under `[workspace.package]` in `Cargo.toml`.

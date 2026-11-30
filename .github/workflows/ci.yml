@@ -9,6 +9,9 @@ on:
 env:
   CARGO_TERM_COLOR: always
 
+permissions:
+  contents: read
+
 jobs:
   build:
     name: ${{ matrix.os }}
@@ -68,3 +71,56 @@ jobs:
           name: cuecut-macos
           path: target/release/bundle/osx/*.zip
           if-no-files-found: error
+
+  # Publishes a GitHub Release once both platform builds have passed.
+  # Runs for pushes to main (and manual runs on main), never for pull requests.
+  # Tag: v<Cargo.toml version>-build.<run number>, e.g. v0.1.0-build.42.
+  release:
+    name: Release
+    needs: build
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Stage release assets
+        id: stage
+        run: |
+          VERSION="$(sed -n '/^\[workspace.package\]/,/^\[/s/^version *= *"\(.*\)"/\1/p' Cargo.toml)"
+          [ -n "$VERSION" ] || { echo "could not read version from Cargo.toml" >&2; exit 1; }
+          TAG="v${VERSION}-build.${GITHUB_RUN_NUMBER}"
+
+          mkdir dist
+          cp artifacts/cuecut-windows/cuecut.exe "dist/cuecut-${VERSION}-windows-x64.exe"
+          cp artifacts/cuecut-macos/*.zip "dist/cuecut-${VERSION}-macos.zip"
+          (cd dist && sha256sum -- * > SHA256SUMS.txt)
+          ls -l dist
+
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.stage.outputs.tag }}
+          VERSION: ${{ steps.stage.outputs.version }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            # Re-run of the same workflow run: refresh the assets.
+            gh release upload "$TAG" dist/* --clobber
+          else
+            gh release create "$TAG" dist/* \
+              --target "$GITHUB_SHA" \
+              --title "cuecut $VERSION (build $GITHUB_RUN_NUMBER)" \
+              --generate-notes \
+              --latest
+          fi
